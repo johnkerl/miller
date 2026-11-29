@@ -301,3 +301,29 @@ func TestTruncatedAndLiteralMismatchInputs(t *testing.T) {
 		assert.Equal(t, int64(1709510400), gotTrailing.Unix())
 	})
 }
+
+func TestDanglingPercentFormat(t *testing.T) {
+	loc := time.FixedZone("TEST", 3600)
+	for _, tc := range []struct {
+		name   string
+		input  string
+		format string
+	}{
+		{"after_directive", "2024%", "%Y%"},
+		{"literal_only", "%", "%"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct {
+				fnName string
+				fn     func() (time.Time, error)
+			}{
+				{"Parse", func() (time.Time, error) { return Parse(tc.input, tc.format) }},
+				{"ParseLocal", func() (time.Time, error) { return ParseLocal(tc.input, tc.format) }},
+				{"ParseLocation", func() (time.Time, error) { return ParseLocation(tc.input, tc.format, loc) }},
+			} {
+				_, err := call.fn()
+				assert.ErrorIs(t, err, ErrFormatUnsupported, "%s(%q, %q)", call.fnName, tc.input, tc.format)
+			}
+		})
+	}
+}

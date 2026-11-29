@@ -185,6 +185,9 @@ func strptime_tz(
 
 		// Handle %% straight off, as this is a special case.
 		if partBetweenPercentSigns == "" {
+			if partsIndex+1 == nparts {
+				return time.Time{}, ErrFormatUnsupported
+			}
 			if _debug {
 				fmt.Printf("formatCode        '%c'\n", '%')
 			}
