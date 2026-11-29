@@ -26,6 +26,11 @@ type RecordReaderCSV struct {
 	needHeader           bool
 	header               []string
 	duplicateHeaderNames map[string]bool
+	// headerIsUnique lets records skip the per-field duplicate-key lookup.
+	// The first record with a full set of fields sets it, so that a file with
+	// no such records does not pay for the check.
+	headerIsUnique bool
+	headerChecked  bool
 }
 
 func NewRecordReaderCSV(
@@ -82,8 +87,11 @@ func (reader *RecordReaderCSV) Read(
 				if err != nil {
 					errorChannel <- err
 				} else {
-					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
+					done := reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if done {
+						break
+					}
 				}
 			}
 		}
@@ -91,6 +99,9 @@ func (reader *RecordReaderCSV) Read(
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
+// processHandle returns whether the scanner received a downstream-done signal.
+// Keep that state across files: the scanner consumes the signal, so the next
+// file must not wait for another one.
 func (reader *RecordReaderCSV) processHandle(
 	handle io.Reader,
 	filename string,
@@ -98,7 +109,7 @@ func (reader *RecordReaderCSV) processHandle(
 	readerChannel chan<- []*types.RecordAndContext, // list of *types.RecordAndContext
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
-) {
+) bool {
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -122,8 +133,12 @@ func (reader *RecordReaderCSV) processHandle(
 	}
 
 	csvRecordsChannel := make(chan [][]string, recordsPerBatch)
-	go channelizedCSVRecordScanner(csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel,
-		recordsPerBatch)
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedCSVRecordScanner(
+			csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(csvRecordsChannel, errorChannel, context)
@@ -134,6 +149,7 @@ func (reader *RecordReaderCSV) processHandle(
 			break
 		}
 	}
+	return <-scannerDone
 }
 
 // TODO: comment
@@ -143,7 +159,7 @@ func channelizedCSVRecordScanner(
 	downstreamDoneChannel <-chan bool, // for mlr head
 	errorChannel chan error,
 	recordsPerBatch int64,
-) {
+) bool {
 	i := int64(0)
 	done := false
 
@@ -189,6 +205,7 @@ func channelizedCSVRecordScanner(
 	}
 	csvRecordsChannel <- csvRecords
 	close(csvRecordsChannel) // end-of-stream marker
+	return done
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
@@ -234,6 +251,8 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			if dedupeFieldNames {
 				reader.duplicateHeaderNames = getDuplicateFieldNames(reader.header)
 			}
+			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 			reader.rowNumber++
 			reader.needHeader = false
 			continue
@@ -251,6 +270,8 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			for i := range n {
 				reader.header[i] = strconv.Itoa(i + 1)
 			}
+			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 		}
 
 		record := arena.NewRecord()
@@ -259,9 +280,19 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		nd := int64(len(csvRecord))
 
 		if nh == nd {
-			for i := range nh {
-				key := reader.header[i]
-				arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
+			if !reader.headerChecked {
+				reader.headerIsUnique = allUnique(reader.header)
+				reader.headerChecked = true
+			}
+			if reader.headerIsUnique {
+				for i := range nh {
+					arena.PutDeferredNew(record, reader.header[i], csvRecord[i])
+				}
+			} else {
+				for i := range nh {
+					key := reader.header[i]
+					arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
+				}
 			}
 
 		} else {
@@ -337,6 +368,18 @@ func getDuplicateFieldNames(fieldNames []string) map[string]bool {
 		}
 	}
 	return duplicates
+}
+
+// allUnique returns true if no string appears twice in keys.
+func allUnique(keys []string) bool {
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			return false
+		}
+		seen[key] = struct{}{}
+	}
+	return true
 }
 
 // maybeConsumeComment returns true if the CSV record should be processed as
@@ -418,11 +461,8 @@ func (bsr *BOMStrippingReader) Read(p []byte) (n int, err error) {
 	}
 	bsr.pastBOM = true
 
-	// Return error conditions right away.
+	// Process any returned data before propagating the read error.
 	n, err = bsr.underlying.Read(p)
-	if err != nil {
-		return n, err
-	}
 
 	// Either this is a small file (maybe a zero-length file, which happens) or
 	// it's a big file but we were invoked with a tiny buffer size of 1 or 2.
@@ -437,7 +477,7 @@ func (bsr *BOMStrippingReader) Read(p []byte) (n int, err error) {
 		for i := 0; i < n-3; i++ {
 			p[i] = p[i+3]
 		}
-		return n - 3, nil
+		return n - 3, err
 	}
 
 	// No BOM found (normal case).

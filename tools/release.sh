@@ -14,7 +14,8 @@
 #     Phase 0 preflight, phase 1 version bumps + `make dev` + commit + push,
 #     phase 2 release tarball + sha256, phase 3 SRPM build, phase 4 GitHub
 #     draft release create (with GitHub's auto-generated release notes) +
-#     asset upload.  Stops after the draft release is created.  The operator
+#     asset upload (tarball, its .sha256, SRPM), then removal of the local
+#     tarball + .sha256.  Stops after the draft release is created.  The operator
 #     must then wait for CI/goreleaser, verify a downloaded binary, and
 #     publish the release (flipping it from draft to public) by hand before
 #     running `docs`.
@@ -153,6 +154,52 @@ verify_release_tag_commit() {
   note "verified tag '$tag' points at a commit with version.go == '$VERSION'"
 }
 
+# check_tag_not_already_released fails fast on the most common copy/paste
+# mistake: giving the script a version that has already been released (e.g.
+# v6.3.0 instead of v6.23.0), which would otherwise be caught only after
+# minutes of version bumps, `make dev`, and tarball/SRPM building.
+#
+# An existing tag alone is NOT an error: phase 4 pushes the tag before it
+# creates/uploads to the draft release, so a re-run after a partial failure
+# legitimately finds the tag already there. So this refuses only when
+#   (a) a non-draft (published) GitHub release exists for $TAG, or
+#   (b) $VERSION is not newer than the highest *other* release tag on origin.
+# Read-only, so it runs under --dry-run too.
+# Prints the hex sha256 GitHub reports for one asset of a release (the
+# `digest` field is "sha256:<hex>"); prints nothing if not found.
+release_asset_sha256() {
+  local tag="$1" name="$2"
+  gh release view "$tag" --json assets \
+    --jq ".assets[] | select(.name == \"$name\") | .digest" 2>/dev/null \
+    | sed -n 's/^sha256://p'
+}
+
+check_tag_not_already_released() {
+  local is_draft
+  if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+    if [ "$is_draft" = "false" ]; then
+      die "release $TAG is already published on GitHub -- did you mistype the version? (https://github.com/johnkerl/miller/releases/tag/$TAG)"
+    fi
+    note "draft release $TAG already exists; treating this run as a resume"
+  fi
+
+  local highest
+  highest="$(git ls-remote --tags origin 'refs/tags/v*' 2>/dev/null \
+    | sed -n 's|.*refs/tags/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' \
+    | grep -v -x -F "$VERSION" \
+    | sort -t. -k1,1n -k2,2n -k3,3n \
+    | tail -n 1)"
+  if [ -n "$highest" ]; then
+    local newest
+    newest="$(printf '%s\n%s\n' "$highest" "$VERSION" \
+      | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
+    if [ "$newest" != "$VERSION" ]; then
+      die "version $VERSION is not newer than the latest released tag v$highest on origin -- did you mistype the version?"
+    fi
+    note "version $VERSION is newer than latest released tag v$highest"
+  fi
+}
+
 # ============================================================================
 # Argument parsing
 # ============================================================================
@@ -220,6 +267,12 @@ preflight_common() {
     die "gh is not authenticated; run 'gh auth login' first"
   fi
 
+  # Cheap, read-only sanity check on the version argument -- do it before any
+  # of the slow work below.
+  if [ "$SUBCOMMAND" = "pre-release" ]; then
+    check_tag_not_already_released
+  fi
+
   # The three main files we touch must be where we expect them.
   [ -f pkg/version/version.go ]    || die "pkg/version/version.go not found; wrong repo root?"
   [ -f miller.spec ]               || die "miller.spec not found"
@@ -227,8 +280,14 @@ preflight_common() {
   [ -x create-release-tarball ]    || die "create-release-tarball not found or not executable"
 
   # Working tree must be clean.  (git diff-index is quiet if clean.)
+  # diff-index trusts the index's cached stat info, so a tracked file whose
+  # mtime changed without its content changing (e.g. rewritten identically
+  # by `make dev`) reads as modified until something refreshes the index.
+  # Refresh first so only real content changes count.  Untracked files are
+  # not checked, so they are not listed either.
+  git update-index -q --refresh >/dev/null 2>&1 || true
   if ! git diff-index --quiet HEAD -- 2>/dev/null; then
-    git status --short
+    git status --short --untracked-files=no
     die "working tree has uncommitted changes; commit or stash first"
   fi
 
@@ -562,7 +621,9 @@ phase_4_github_release() {
   banner "PHASE 4: create GitHub draft release $TAG"
 
   local tgz="miller-${VERSION}.tar.gz"
+  local sha_file="${tgz}.sha256"
   [ -f "$tgz" ] || [ "$DRY_RUN" = "yes" ] || die "$tgz missing"
+  [ -f "$sha_file" ] || [ "$DRY_RUN" = "yes" ] || die "$sha_file missing -- phase 2 should have produced it"
   [ -n "${SRPM_PATH:-}" ] || die "SRPM_PATH not set -- phase 3 did not run?"
 
   # A draft release does NOT create/push the underlying git tag -- GitHub
@@ -584,6 +645,8 @@ phase_4_github_release() {
     note "gh release $TAG already exists -- leaving existing release notes/title untouched"
   else
     confirm "create GitHub draft release $TAG with auto-generated release notes?"
+    # NOTE: the title must match release.name_template in .goreleaser.yml:
+    # goreleaser finds the existing draft by title, not by tag.
     run_cmd gh release create "$TAG" \
       --draft \
       --title "Miller $VERSION" \
@@ -594,9 +657,28 @@ phase_4_github_release() {
 
   banner "PHASE 4: upload assets"
   # --clobber so that a resumed run can re-upload a replaced artifact.
-  run_cmd gh release upload "$TAG" "$tgz" --clobber
+  run_cmd gh release upload "$TAG" "$tgz" "$sha_file" --clobber
   if [ "$DRY_RUN" != "yes" ] || [ -f "${SRPM_PATH}" ]; then
     run_cmd gh release upload "$TAG" "$SRPM_PATH" --clobber
+  fi
+
+  # Confirm GitHub's copy of the tarball matches what we just checksummed,
+  # then remove the local tarball + sha256 from the repo root: they are
+  # untracked build outputs that do not belong in the tree. (The SRPM copy
+  # under ~/rpmbuild is kept: phase 3 uses it for idempotent re-runs.)
+  # Phase 7 reads the sha256 back from the release, not from local disk.
+  banner "PHASE 4: verify uploaded tarball + clean up local copies"
+  if [ "$DRY_RUN" = "yes" ]; then
+    note "(dry-run) would verify GitHub's digest for $tgz and remove $tgz $sha_file"
+  else
+    local local_sha remote_sha
+    local_sha="$(awk '{ print $1 }' "$sha_file")"
+    remote_sha="$(release_asset_sha256 "$TAG" "$tgz")"
+    if [ "$remote_sha" != "$local_sha" ]; then
+      die "GitHub digest for $tgz ('$remote_sha') does not match local $sha_file ('$local_sha') -- leaving local files in place"
+    fi
+    log "GitHub digest for $tgz matches $sha_file ($local_sha)"
+    run_cmd rm -f "$tgz" "$sha_file"
   fi
 
   banner "PHASE 4: follow-ups"
@@ -743,6 +825,9 @@ phase_7_reminders() {
     sha="$(awk '{ print $1 }' "$sha_file")"
   elif [ -f "$tgz" ]; then
     sha="$(shasum -a 256 "$tgz" | awk '{ print $1 }')"
+  else
+    # Normal case: phase 4 removed the local copies after uploading them.
+    sha="$(release_asset_sha256 "$TAG" "$tgz" || true)"
   fi
 
   cat <<EOF

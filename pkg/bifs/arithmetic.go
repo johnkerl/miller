@@ -40,7 +40,12 @@ func uneg_te(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func uneg_i_i(input1 *mlrval.Mlrval) *mlrval.Mlrval {
-	return mlrval.FromInt(-input1.AcquireIntValue())
+	i := input1.AcquireIntValue()
+	if i == math.MinInt64 {
+		// -i does not fit in an int; auto-overflow to float.
+		return mlrval.FromFloat(-float64(i))
+	}
+	return mlrval.FromInt(-i)
 }
 
 func uneg_f_f(input1 *mlrval.Mlrval) *mlrval.Mlrval {
@@ -520,7 +525,15 @@ func BIF_dot_times(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 // https://miller.readthedocs.io/en/latest/reference-main-arithmetic
 
 func dotdivide_i_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
-	return mlrval.FromInt(input1.AcquireIntValue() / input2.AcquireIntValue())
+	a := input1.AcquireIntValue()
+	b := input2.AcquireIntValue()
+
+	if b == 0 {
+		// Compute inf/nan as with floats rather than fatal runtime FPE on integer divide by zero
+		return mlrval.FromFloat(float64(a) / float64(b))
+	}
+
+	return mlrval.FromInt(a / b)
 }
 func dotdivide_f_if(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	return mlrval.FromFloat(float64(input1.AcquireIntValue()) / input2.AcquireFloatValue())
@@ -645,17 +658,13 @@ func imodmul(a, b, m int64) int64 {
 	return mlrmod(a*b, m)
 }
 func imodexp(a, e, m int64) int64 {
-	if e == 0 {
-		return 1
-	}
-	if e == 1 {
-		return a
-	}
-
 	// Repeated-squaring algorithm.
 	// We assume our caller has verified the exponent is not negative.
-	apower := a
-	c := int64(1)
+	// Both a and 1 are reduced first so that e == 0 and e == 1 give results
+	// in [0, m) like the other mod functions, e.g. mexp(10, 1, 7) is 3 and
+	// mexp(5, 0, 1) is 0.
+	apower := mlrmod(a, m)
+	c := mlrmod(1, m)
 	u := uint64(e)
 
 	for u != 0 {
@@ -680,6 +689,11 @@ func imodop(input1, input2, input3 *mlrval.Mlrval, iop i_iii_func, funcname stri
 	}
 	if !input1.IsInt() || !input2.IsInt() || !input3.IsInt() {
 		return mlrval.FromTypeErrorTernary(funcname, input1, input2, input3)
+	}
+	if input3.AcquireIntValue() == 0 {
+		return mlrval.FromError(
+			fmt.Errorf("%s: zero modulus", funcname),
+		)
 	}
 
 	return mlrval.FromInt(
