@@ -215,6 +215,13 @@ var testData = []testDataType{
 		true,
 		1710374400,
 	},
+	// Space-padded and unpadded hours, including adjacent fields and range limits.
+	{"1970-01-01  7 05", "%F %k %M", true, 7*3600 + 5*60},
+	{"1970-01-01  705PM", "%F %l%M%p", true, 19*3600 + 5*60},
+	{"1970-01-01 7", "%F %k", true, 7 * 3600},
+	{"1970-01-01 24", "%F %k", false, 0},
+	{"1970-01-01  0 PM", "%F %l %p", false, 0},
+	{"1970-01-01 13 PM", "%F %l %p", false, 0},
 	// %c, %x, %X shorthands.
 	{
 		"Mon Mar  4 11:41:08 2024",

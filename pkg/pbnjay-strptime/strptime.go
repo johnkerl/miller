@@ -35,6 +35,8 @@ THE SOFTWARE.
 //     %Y  Year with century as a decimal number.
 //     %H  Hour (24-hour clock) as a zero-padded decimal number.
 //     %I  Hour (12-hour clock) as a zero-padded decimal number.
+//     %k  Hour (24-hour clock) as a space-padded decimal number.
+//     %l  Hour (12-hour clock) as a space-padded decimal number.
 //     %p  Locale’s equivalent of either AM or PM.
 //     %M  Minute as a zero-padded decimal number.
 //     %S  Second as a zero-padded decimal number.
@@ -235,12 +237,10 @@ func strptime_tz(
 		interveningLen := sil
 		// Now sil becomes the offset of this part within the strptime-style input.
 		if sil > 0 {
-			if formatCode == 'e' {
-				// %e's own optional leading pad space is indistinguishable from a
-				// literal separator space (e.g. "%b %e %T" matching "Mar  4 ..."), so a
-				// plain search for the next literal text would stop at %e's own padding.
-				// Determine the field width directly instead, then verify the trailing literal.
-				sil = spacePaddedDayLen(strptimeInput[inputIdx:])
+			if formatCode == 'e' || formatCode == 'k' || formatCode == 'l' {
+				// The leading pad can look like the separator in "%e %T" or "%l %p".
+				// Consume the number before checking the trailing literal.
+				sil = spacePaddedNumberLen(strptimeInput[inputIdx:])
 				if sil != -1 && !strings.HasPrefix(strptimeInput[inputIdx+sil:], partBetweenPercentSigns[1:]) {
 					sil = -1
 				}
@@ -301,8 +301,8 @@ func strptime_tz(
 					// Do not consume the rest of the string so that %f%z works:
 					// e.g. ".160001+0100" -> %f takes ".160001", %z takes "+0100".
 					sil, fracHasDigits = parseFracLen(strptimeInput[inputIdx:])
-				case 'e':
-					sil = spacePaddedDayLen(strptimeInput[inputIdx:])
+				case 'e', 'k', 'l':
+					sil = spacePaddedNumberLen(strptimeInput[inputIdx:])
 					if sil == -1 {
 						if _debug {
 							fmt.Printf("format/template mismatch 2\n")
@@ -360,8 +360,15 @@ func strptime_tz(
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
 			} else {
 				comp := strptimeInput[inputIdx : inputIdx+sil]
+				if formatCode == 'k' || formatCode == 'l' {
+					// Go's hour layouts accept digits but have no space-padding form.
+					comp = strings.TrimPrefix(comp, " ")
+				}
 				// Zero-pad numeric fields so single-digit input works (e.g. "1/07/2022" for %d/%m/%Y).
 				comp = zeroPadLeft(comp, len(templateComponent))
+				if formatCode == 'l' && comp == "00" {
+					return time.Time{}, ErrFormatMismatch
+				}
 				goLibTemplate += templateComponent + sep
 				goLibInput += comp + sep
 			}
@@ -444,10 +451,9 @@ func parseFracLen(s string) (length int, hasDigits bool) {
 	return n, digits > 0
 }
 
-// spacePaddedDayLen returns the byte length of a strptime %e field in s: a day-of-month
-// as either a single digit ("4"), a space followed by a digit (" 4"), or two digits
-// ("14"). Returns -1 if s does not start with a valid %e field.
-func spacePaddedDayLen(s string) int {
+// spacePaddedNumberLen returns the width of one or two digits with optional space
+// padding ("4", " 4", or "14"), or -1 if s does not start with such a field.
+func spacePaddedNumberLen(s string) int {
 	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
 	if s == "" {
 		return -1
@@ -502,6 +508,8 @@ var (
 		'f': "999999",
 		'H': "15",
 		'I': "03",
+		'k': "15",
+		'l': "03",
 		'j': "__2",
 		'm': "01",
 		'M': "04",

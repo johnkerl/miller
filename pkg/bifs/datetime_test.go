@@ -22,10 +22,13 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%c",
 		"%x %X",
 		"%Y-%m-%d %H:%M:%S",
+		"%F %k:%M:%S",
+		"%F %l:%M:%S %p",
 	}
 
 	epochSecondsValues := []int64{
 		0,          // 1970-01-01, single-digit day
+		19 * 3600,  // 1970-01-01 19:00:00, single-digit hour on the 12-hour clock
 		1709552468, // 2024-03-04 11:41:08, single-digit day
 		1729555200, // 2024-10-22 00:00:00, double-digit day
 		1735732805, // 2025-01-01 12:00:05, single-digit day, new year
