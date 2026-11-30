@@ -328,6 +328,8 @@ Available format strings for `strptime`:
 | `%H` |  Hour (24-hour clock) as a zero-padded decimal number. |
 | `%I` |  Hour (12-hour clock) as a zero-padded decimal number. |
 | `%j` |  Three-digit day of year, like 004 or 363. |
+| `%k` |  Hour (24-hour clock, 0–23) as a space-padded decimal number. |
+| `%l` |  Hour (12-hour clock, 1–12) as a space-padded decimal number. |
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
 | `%p` |  `AM` or `PM`. |
