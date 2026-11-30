@@ -130,7 +130,7 @@ func (reader *RecordReaderCSV) processHandle(
 		}
 	}
 
-	csvRecordsChannel := make(chan [][]string, recordsPerBatch)
+	csvRecordsChannel := make(chan [][]string, readAheadBatches)
 	scannerDone := make(chan bool, 1)
 	go func() {
 		scannerDone <- channelizedCSVRecordScanner(

@@ -132,7 +132,7 @@ func (reader *RecordReaderTSV) processHandle(
 
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
-	linesChannel := make(chan []string, recordsPerBatch)
+	linesChannel := make(chan []string, readAheadBatches)
 	scannerDone := make(chan bool, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
