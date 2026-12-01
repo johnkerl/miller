@@ -233,6 +233,10 @@ func (tr *TransformerTop) ingest(
 			topKeeper = iTopKeeper
 		}
 
+		if valueFieldValue.IsVoid() { // key present with empty value
+			continue
+		}
+
 		var maybeRecordAndContext *types.RecordAndContext = nil
 		if tr.showFullRecords {
 			maybeRecordAndContext = inrecAndContext
