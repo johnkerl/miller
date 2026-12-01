@@ -359,7 +359,7 @@ func TestEscapedPercentAdjacentToShorthand(t *testing.T) {
 	}
 }
 
-func TestEscapedPercentRoundTrip(t *testing.T) {
+func TestEscapedPercentTruncatedInputsNoPanic(t *testing.T) {
 	for _, literal := range []string{"%", "%F", "%Y", "%Q", "%c suffix", "%%"} {
 		format := "%Y-%m-%d " + strings.ReplaceAll(literal, "%", "%%") + " %H:%M:%S"
 		for _, input := range []string{"2024-03-04 " + literal + " 11:41:08", "%"} {
