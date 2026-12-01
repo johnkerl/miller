@@ -395,11 +395,11 @@ func logisticRegressionAux(
 			xi := xs[i]
 			yi := ys[i]
 			qi := lrq(xi, m, b)
-			ell += math.Log(qi) + yi*(m0*xi+b0)
+			ell += math.Log(qi) + yi*(m*xi+b)
 		}
 
 		// Check for convergence
-		dell := math.Max(ell, ell0)
+		dell := math.Max(math.Abs(ell), math.Abs(ell0))
 		err := 0.0
 		if dell != 0.0 {
 			err = math.Abs(ell-ell0) / dell
