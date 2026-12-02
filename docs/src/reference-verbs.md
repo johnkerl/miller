@@ -1936,6 +1936,9 @@ Options:
 --rp {text}                          Additional prefix for non-join output field
                                      names from the right file(s). Applies to
                                      paired and unpaired output records.
+--rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                     file, in command-line order. The last
+                                     prefix is used for any remaining files.
 --np                                 Do not emit paired records.
 --ul                                 Emit unpaired records from the left file.
 --ur                                 Emit unpaired records from the right
@@ -2128,6 +2131,11 @@ a left_b left_c right_b right_c
 1 2      3      4       5
 1 4      5      4       5
 </pre>
+
+With several right input files, `--rp-list old_,new_` prefixes fields from the
+first file with `old_` and fields from each later file with `new_`. This also
+applies to unpaired right records emitted by `--ur`. For CSV output, add
+`then unsparsify` to collect the prefixed fields under one header.
 
 Use zero join columns:
 

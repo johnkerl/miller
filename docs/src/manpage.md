@@ -1571,6 +1571,9 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --rp {text}                          Additional prefix for non-join output field
                                             names from the right file(s). Applies to
                                             paired and unpaired output records.
+       --rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                            file, in command-line order. The last
+                                            prefix is used for any remaining files.
        --np                                 Do not emit paired records.
        --ul                                 Emit unpaired records from the left file.
        --ur                                 Emit unpaired records from the right
