@@ -1,0 +1,1 @@
+mlr --csv cat -N newfield --step 2 --start 1 then cut -o -f fieldA,fieldB,newfield ${CASEDIR}/input.csv

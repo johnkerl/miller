@@ -1117,13 +1117,17 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        Usage: mlr cat [options]
        Passes input records directly to output. Most useful for format conversion.
        Options:
-       -n         Prepend field "n" to each record with record-counter starting at 1.
-       -N {name}  Prepend field {name} to each record with record-counter starting at
-                  1.
-       -g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
-       --filename Prepend current filename to each record.
-       --filenum  Prepend current filenum (1-up) to each record.
-       -h|--help  Show this message.
+       -n          Prepend field "n" to each record with record-counter starting at 1.
+       -N {name}   Prepend field {name} to each record with record-counter starting at
+                   1.
+       --start {n} First record to number (default 1).
+       --step {n}  Number every {n}th record from --start (default 1). Other records
+                   get an empty counter field.
+       -g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+       --filename  Prepend current filename to each record.
+       --filenum   Prepend current filenum (1-up) to each record.
+       -h|--help   Show this message.
+       --start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 
    1mcheck0m
        Usage: mlr check [options]
@@ -4220,5 +4224,5 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-11-28                         4mMILLER24m(1)
+                                  2026-12-02                         4mMILLER24m(1)
 </pre>
