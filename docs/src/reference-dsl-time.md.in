@@ -463,7 +463,8 @@ The database is normally present on Linux and macOS (at `/usr/share/zoneinfo`), 
 Remedies, in decreasing order of thoroughness:
 
 * Install the timezone database: `apk add tzdata` on Alpine, `apt-get install tzdata` on
-  Debian/Ubuntu, and so on; on Windows, install Go as noted above.
+  Debian/Ubuntu, `zypper install timezone` on SLES and openSUSE, and so on; on Windows,
+  install Go as noted above.
 * Point the `ZONEINFO` environment variable at a zoneinfo directory or zip file -- the Go `time`
   library checks it before the default system locations. For example, a Go installation provides
   one at `$GOROOT/lib/time/zoneinfo.zip`.
