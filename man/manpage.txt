@@ -458,6 +458,8 @@
        --pprint or --p2p        Use PPRINT format for input and output data.
        --recutils               Use GNU recutils (.rec) format for input and output
                                 data.
+       --recutils-arrays        Read repeated field names within a recutils record as
+                                an array of values in input order.
        --tsv or -t or --t2t     Use TSV format for input and output data.
        --tsvlite                Use TSV-lite format for input and output data.
        --usv or --usvlite       Use USV format for input and output data.
@@ -4199,4 +4201,4 @@
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-11-28                         4mMILLER24m(1)
+                                  2026-12-02                         4mMILLER24m(1)

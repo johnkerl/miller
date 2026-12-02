@@ -528,6 +528,11 @@ Here the continuation becomes the field's value outright -- unlike the non-empty
 
 Use `--irecutils`/`--orecutils`/`--recutils` (or `-i recutils`/`-o recutils`) for recutils input/output/both, analogously to `--idcf`/`--odcf`/`--dcf`.
 
+By default, Miller numbers repeated input field names, such as `Author`, `Author_2`, and `Author_3`.
+Use `--irecutils --recutils-arrays` to collect repeated fields into an array in the order they occur.
+A field that appears only once in a record keeps its scalar value. This option takes precedence over `--no-dedupe-field-names` for recutils input.
+JSON and YAML output preserve these arrays. By default, recutils output flattens an array into fields such as `Author.1` and `Author.2`.
+
 Note: a field value whose last line ends in a literal `\` is ambiguous with an in-progress backslash-continuation on write/re-read, since recutils has no in-value backslash-escaping mechanism. This is a limitation of the recutils format itself, not specific to Miller.
 
 ## Data-conversion keystroke-savers
