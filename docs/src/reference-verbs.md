@@ -356,13 +356,17 @@ Most useful for format conversions (see [File Formats](file-formats.md)) and con
 Usage: mlr cat [options]
 Passes input records directly to output. Most useful for format conversion.
 Options:
--n         Prepend field "n" to each record with record-counter starting at 1.
--N {name}  Prepend field {name} to each record with record-counter starting at
-           1.
--g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
---filename Prepend current filename to each record.
---filenum  Prepend current filenum (1-up) to each record.
--h|--help  Show this message.
+-n          Prepend field "n" to each record with record-counter starting at 1.
+-N {name}   Prepend field {name} to each record with record-counter starting at
+            1.
+--start {n} First record to number (default 1).
+--step {n}  Number every {n}th record from --start (default 1). Other records
+            get an empty counter field.
+-g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+--filename  Prepend current filename to each record.
+--filenum   Prepend current filenum (1-up) to each record.
+-h|--help   Show this message.
+--start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -416,6 +420,19 @@ c 9
 n,a,b,c
 1,1,2,3
 2,4,5,6
+3,7,8,9
+</pre>
+
+To keep every record and number selected rows, use `--start` and `--step`.
+This example writes `1`, an empty field, `3`, and so on. With `-g`, the record numbers are counted separately within each group.
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv cat -N row --start 1 --step 2 data/a.csv data/b.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+row,a,b,c
+1,1,2,3
+,4,5,6
 3,7,8,9
 </pre>
 
