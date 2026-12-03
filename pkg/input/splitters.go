@@ -66,6 +66,47 @@ func (s *tIFSSplitter) Split(input string) []string {
 	return fields
 }
 
+// newBackslashEscapedFieldSplitter is for formats whose writers escape a literal
+// IFS in a value as backslash-then-IFS (Markdown and box), so that it isn't
+// mistaken for a column boundary. The splitter undoes this: a backslash-IFS
+// sequence is kept in its field as a literal IFS (without the backslash), and
+// is not a split point. Other backslashes are left as they are.
+func newBackslashEscapedFieldSplitter(options *cli.TReaderOptions) iFieldSplitter {
+	if options.IFSRegex != nil {
+		return newFieldSplitter(options)
+	}
+	return &tBackslashEscapedIFSSplitter{ifs: options.IFS}
+}
+
+type tBackslashEscapedIFSSplitter struct {
+	ifs string
+}
+
+func (s *tBackslashEscapedIFSSplitter) Split(input string) []string {
+	escaped := "\\" + s.ifs
+	if !strings.Contains(input, escaped) {
+		return lib.SplitString(input, s.ifs)
+	}
+
+	fields := make([]string, 0, 8)
+	var field strings.Builder
+	for i := 0; i < len(input); {
+		rest := input[i:]
+		if strings.HasPrefix(rest, escaped) {
+			field.WriteString(s.ifs)
+			i += len(escaped)
+		} else if strings.HasPrefix(rest, s.ifs) {
+			fields = append(fields, field.String())
+			field.Reset()
+			i += len(s.ifs)
+		} else {
+			field.WriteByte(input[i])
+			i++
+		}
+	}
+	return append(fields, field.String())
+}
+
 type tIFSRegexSplitter struct {
 	ifsRegex *regexp.Regexp
 }
