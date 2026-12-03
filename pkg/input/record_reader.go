@@ -9,6 +9,10 @@ import (
 	"github.com/johnkerl/miller/v6/pkg/types"
 )
 
+// Each scanner channel entry is a batch of records. One queued batch
+// overlaps scanning with decoding and bounds the work left when head stops.
+const readAheadBatches = 1
+
 // Since Go is concurrent, the context struct (AWK-like variables such as
 // FILENAME, NF, NF, FNR, etc.) needs to be duplicated and passed through the
 // channels along with each record. Hence the initial context, which readers
