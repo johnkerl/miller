@@ -233,3 +233,22 @@ func TestBIF_roundm_large_ints(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, 9223372036854775810.0, floatval)
 }
+
+func TestBIF_divide_min_int_by_minus_one(t *testing.T) {
+	// -math.MinInt64 does not fit in an int, so it overflows to float.
+	floatval, ok := BIF_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(-1)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775808.0, floatval)
+
+	floatval, ok = BIF_int_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(-1)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775808.0, floatval)
+
+	// Neighbors still divide exactly.
+	intval, ok := BIF_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MinInt64), intval)
+	intval, ok = BIF_int_divide(mlrval.FromInt(math.MinInt64+1), mlrval.FromInt(-1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MaxInt64), intval)
+}
