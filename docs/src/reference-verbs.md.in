@@ -670,6 +670,11 @@ GENMD-RUN-COMMAND
 mlr --csvlite --opprint join -j a --lp left_ --rp right_ -f data/self-join.csv data/self-join.csv
 GENMD-EOF
 
+With several right input files, `--rp-list old_,new_` prefixes fields from the
+first file with `old_` and fields from each later file with `new_`. This also
+applies to unpaired right records emitted by `--ur`. For CSV output, add
+`then unsparsify` to collect the prefixed fields under one header.
+
 Use zero join columns:
 
 GENMD-RUN-COMMAND
