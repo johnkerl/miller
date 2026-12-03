@@ -890,9 +890,8 @@ Use `--ibox` for box-format input, `--obox` for box-format output, or `--box` fo
 </pre>
 
 A literal `│` (U+2502, the box-drawing vertical bar) in a data value is escaped as `\│` on output
-so it isn't mistaken for a column boundary; this escaping is not currently reversed on input, so a
-value containing a literal `│` will not round-trip byte-for-byte through box format. This mirrors
-Markdown format's handling of a literal `|` in cell values.
+so it isn't mistaken for a column boundary, and `\│` is unescaped back to `│` on input. This mirrors
+Markdown format's handling of a literal `|` in cell values, which is written as `\|` and read back as `|`.
 
 Only the Unicode-drawn box style is supported for now; an ASCII-only variant (analogous to
 PPRINT's plain `--barred`) may be added in a future release.
