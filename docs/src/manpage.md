@@ -479,6 +479,8 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --pprint or --p2p        Use PPRINT format for input and output data.
        --recutils               Use GNU recutils (.rec) format for input and output
                                 data.
+       --recutils-arrays        Read repeated field names within a recutils record as
+                                an array of values in input order.
        --tsv or -t or --t2t     Use TSV format for input and output data.
        --tsvlite                Use TSV-lite format for input and output data.
        --usv or --usvlite       Use USV format for input and output data.

@@ -1001,6 +1001,16 @@ var FileFormatFlagSection = FlagSection{
 		},
 
 		{
+			name: "--recutils-arrays",
+			help: "Read repeated field names within a recutils record as an array of values in input order.",
+			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
+				options.ReaderOptions.RecutilsArrays = true
+				*pargi += 1
+				return nil
+			},
+		},
+
+		{
 			name: "--inidx",
 			help: "Use NIDX format for input data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
