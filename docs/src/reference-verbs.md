@@ -5135,6 +5135,11 @@ Options:
                             CSV-lite, PPRINT, and markdown input, and does
                             nothing for input formats without a header line. Can
                             be used with -f.
+--only-header               Stream records with exactly the fields in each input
+                            header, in header order. Fill missing fields and
+                            discard extra fields. Uses the reader's field names,
+                            including implicit headers. Has no effect on formats
+                            without headers. Incompatible with -f.
 -h|--help                   Show this message.
 Example: if the input is two records, one being 'a=1,b=2' and the other
 being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
@@ -5279,3 +5284,21 @@ a,b,c
 }
 ]
 </pre>
+
+To fit both short and long rows to the input header while streaming:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv --ragged unsparsify --only-header data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a,b,c
+1,2,3
+4,5,
+7,8,9
+</pre>
+
+The fields come from the input reader. With `--implicit-csv-header`, the first
+row supplies the column count and the field names are numbers. `--fill-with`
+fills missing fields and preserves existing empty values. When
+`--no-dedupe-field-names` makes a reader overwrite a repeated key, the value
+available to `unsparsify` is the last one read.

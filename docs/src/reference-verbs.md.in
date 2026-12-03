@@ -1541,3 +1541,15 @@ GENMD-EOF
 GENMD-RUN-COMMAND
 mlr --icsv --ojson --allow-ragged-csv-input unsparsify --from-header data/het/ragged.csv
 GENMD-EOF
+
+To fit both short and long rows to the input header while streaming:
+
+GENMD-RUN-COMMAND
+mlr --csv --ragged unsparsify --only-header data/het/ragged.csv
+GENMD-EOF
+
+The fields come from the input reader. With `--implicit-csv-header`, the first
+row supplies the column count and the field names are numbers. `--fill-with`
+fills missing fields and preserves existing empty values. When
+`--no-dedupe-field-names` makes a reader overwrite a repeated key, the value
+available to `unsparsify` is the last one read.

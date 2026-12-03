@@ -23,6 +23,7 @@ cd ~/rpmbuild/SPECS
 You may need to do
 ```
 sudo yum install rpmbuild
+sudo zypper install rpm-build
 ```
 
 ### Linting
@@ -33,6 +34,7 @@ rpmlint miller.spec
 You may need to do
 ```
 sudo yum install rpmlint
+sudo zypper install rpmlint
 ```
 
 ### Build source-RPM only
