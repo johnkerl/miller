@@ -33,7 +33,7 @@ func NewRecordReaderBox(
 		readerOptions:     readerOptions,
 		recordsPerBatch:   recordsPerBatch,
 		separatorMatcher:  regexp.MustCompile(`^[┌┬┐├┼┤└┴┘─]+$`),
-		fieldSplitter:     newFieldSplitter(readerOptions),
+		fieldSplitter:     newBackslashEscapedFieldSplitter(readerOptions),
 		formatDisplayName: "box",
 	}
 	if reader.readerOptions.UseImplicitHeader {
