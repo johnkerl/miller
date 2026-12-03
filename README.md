@@ -44,7 +44,7 @@ There's a good chance you can get Miller pre-built for your system:
 
 |OS|Installation command|
 |---|---|
-|Linux|`yum install miller`<br/> `apt-get install miller`<br/> `snap install miller`|
+|Linux|`yum install miller`<br/> `apt-get install miller`<br/> `zypper install miller`<br/> `snap install miller`|
 |Mac|`brew install miller`<br/>`port install miller`|
 |Windows|`choco install miller`<br/>`winget install Miller.Miller`<br/>`scoop install main/miller`|
 
