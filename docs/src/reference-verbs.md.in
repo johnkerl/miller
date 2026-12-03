@@ -833,6 +833,19 @@ GENMD-RUN-COMMAND
 mlr nest -h
 GENMD-EOF
 
+Use a field-name pattern to join a variable number of columns in each record.
+For example, a CSV with columns `id,tag:0,tag:1,tag:2` and a row `1,red,,blue`
+produces `1,red;blue` under the header `id,tag` with this command:
+
+```sh
+mlr --csv nest --implode --values --across-fields -r '^tag:[0-9]+$' -o tag input.csv
+```
+
+Matching values are joined in field order. Empty strings are skipped. A record
+with only empty matches gets an empty output field. Records with no matching
+field pass through. The result occupies the first matching field’s position.
+If the output name belongs to a separate, nonmatching field, that field is updated in place.
+
 ## nothing
 
 GENMD-RUN-COMMAND

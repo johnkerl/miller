@@ -2131,9 +2131,11 @@ Options:
 --across-fields      Explode/implode across fields. One of --across-records or
                      --across-fields is required.
 -f {field name}      Required field name to operate on.
--r {field names}     Like -f but treat arguments as a regular expression. Match
-                     all field names and operate on each in record order.
-                     Example: -r '^[xy]$'.
+-r {field names}     Regular expression for field names. With --explode, operate
+                     on each match. With --implode --values --across-fields,
+                     join nonempty matching values in record order.
+-o {field name}      Output field for --implode --values --across-fields -r.
+                     Defaults to the pattern text.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records

@@ -2602,9 +2602,11 @@ Options:
 --across-fields      Explode/implode across fields. One of --across-records or
                      --across-fields is required.
 -f {field name}      Required field name to operate on.
--r {field names}     Like -f but treat arguments as a regular expression. Match
-                     all field names and operate on each in record order.
-                     Example: -r '^[xy]$'.
+-r {field names}     Regular expression for field names. With --explode, operate
+                     on each match. With --implode --values --across-fields,
+                     join nonempty matching values in record order.
+-o {field name}      Output field for --implode --values --across-fields -r.
+                     Defaults to the pattern text.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records
@@ -2650,6 +2652,19 @@ Notes:
   e.g. by default the former is semicolon and the latter is comma.
 See also mlr reshape.
 </pre>
+
+Use a field-name pattern to join a variable number of columns in each record.
+For example, a CSV with columns `id,tag:0,tag:1,tag:2` and a row `1,red,,blue`
+produces `1,red;blue` under the header `id,tag` with this command:
+
+```sh
+mlr --csv nest --implode --values --across-fields -r '^tag:[0-9]+$' -o tag input.csv
+```
+
+Matching values are joined in field order. Empty strings are skipped. A record
+with only empty matches gets an empty output field. Records with no matching
+field pass through. The result occupies the first matching field’s position.
+If the output name belongs to a separate, nonmatching field, that field is updated in place.
 
 ## nothing
 
