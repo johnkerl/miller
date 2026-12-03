@@ -66,45 +66,37 @@ func (s *tIFSSplitter) Split(input string) []string {
 	return fields
 }
 
-// newBackslashEscapedFieldSplitter is for formats whose writers escape a literal
-// IFS in a value as backslash-then-IFS (Markdown and box), so that it isn't
-// mistaken for a column boundary. The splitter undoes this: a backslash-IFS
-// sequence is kept in its field as a literal IFS (without the backslash), and
-// is not a split point. Other backslashes are left as they are.
-func newBackslashEscapedFieldSplitter(options *cli.TReaderOptions) iFieldSplitter {
-	if options.IFSRegex != nil {
-		return newFieldSplitter(options)
-	}
-	return &tBackslashEscapedIFSSplitter{ifs: options.IFS}
+// tEscapedSeparatorSplitter splits a Markdown or box table row on the column
+// separator, except where the separator is escaped with a backslash, which is
+// how the Markdown and box writers emit a literal separator inside a cell
+// value. Escaped separators are unescaped in the returned fields; other
+// backslashes are left as they are.
+type tEscapedSeparatorSplitter struct {
+	separator string
 }
 
-type tBackslashEscapedIFSSplitter struct {
-	ifs string
-}
-
-func (s *tBackslashEscapedIFSSplitter) Split(input string) []string {
-	escaped := "\\" + s.ifs
+func (s *tEscapedSeparatorSplitter) Split(input string) []string {
+	escaped := "\\" + s.separator
 	if !strings.Contains(input, escaped) {
-		return lib.SplitString(input, s.ifs)
+		return lib.SplitString(input, s.separator)
 	}
-
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0)
 	var field strings.Builder
-	for i := 0; i < len(input); {
-		rest := input[i:]
-		if strings.HasPrefix(rest, escaped) {
-			field.WriteString(s.ifs)
-			i += len(escaped)
-		} else if strings.HasPrefix(rest, s.ifs) {
+	for len(input) > 0 {
+		if strings.HasPrefix(input, escaped) {
+			field.WriteString(s.separator)
+			input = input[len(escaped):]
+		} else if strings.HasPrefix(input, s.separator) {
 			fields = append(fields, field.String())
 			field.Reset()
-			i += len(s.ifs)
+			input = input[len(s.separator):]
 		} else {
-			field.WriteByte(input[i])
-			i++
+			field.WriteByte(input[0])
+			input = input[1:]
 		}
 	}
-	return append(fields, field.String())
+	fields = append(fields, field.String())
+	return fields
 }
 
 type tIFSRegexSplitter struct {

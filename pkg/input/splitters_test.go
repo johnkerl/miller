@@ -6,20 +6,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestBackslashEscapedIFSSplitter(t *testing.T) {
-	bar := &tBackslashEscapedIFSSplitter{ifs: "|"}
-	box := &tBackslashEscapedIFSSplitter{ifs: "│"}
+func TestEscapedSeparatorSplitterMarkdown(t *testing.T) {
+	splitter := &tEscapedSeparatorSplitter{separator: "|"}
 
-	assert.Equal(t, []string{}, bar.Split(""))
-	assert.Equal(t, []string{"", " a ", " b ", ""}, bar.Split("| a | b |"))
-	assert.Equal(t, []string{"", " x|y ", " q ", ""}, bar.Split(`| x\|y | q |`))
-	assert.Equal(t, []string{"", " p||r ", ""}, bar.Split(`| p\|\|r |`))
+	assert.Equal(t, []string{}, splitter.Split(""))
+	assert.Equal(t, []string{"", " a ", " b ", ""}, splitter.Split("| a | b |"))
+	assert.Equal(t, []string{"", " x|y ", " q ", ""}, splitter.Split(`| x\|y | q |`))
+	assert.Equal(t, []string{"", " a|b|c ", ""}, splitter.Split(`| a\|b\|c |`))
+	// Only an escaped separator is unescaped; other backslashes are kept.
+	assert.Equal(t, []string{"", ` \n `, ` \|x `, ""}, splitter.Split(`| \n | \\|x |`))
+	assert.Equal(t, []string{"", ` a\ `, ""}, splitter.Split(`| a\ |`))
+}
 
-	// Other backslashes are left alone, including one before an escaped bar.
-	assert.Equal(t, []string{"", " a\\b ", ""}, bar.Split(`| a\b |`))
-	assert.Equal(t, []string{"", ` x\|y `, ""}, bar.Split(`| x\\|y |`))
-	assert.Equal(t, []string{"", " q\\ ", " z ", ""}, bar.Split(`| q\ | z |`))
+func TestEscapedSeparatorSplitterBox(t *testing.T) {
+	splitter := &tEscapedSeparatorSplitter{separator: "│"}
 
-	assert.Equal(t, []string{"", " x│y ", " q ", ""}, box.Split("│ x\\│y │ q │"))
-	assert.Equal(t, []string{"", " héllo ", ""}, box.Split("│ héllo │"))
+	assert.Equal(t, []string{"", " a ", " b ", ""}, splitter.Split("│ a │ b │"))
+	assert.Equal(t, []string{"", " x│y ", " q|r ", ""}, splitter.Split(`│ x\│y │ q|r │`))
+	assert.Equal(t, []string{"", " é\\ ", " ü ", ""}, splitter.Split("│ é\\ │ ü │"))
 }
