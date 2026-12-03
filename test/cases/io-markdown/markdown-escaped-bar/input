@@ -1,3 +1,4 @@
-a,x,y
-pan|bar,1,q\
-plain,2,z\w
+| a | x | y |
+| --- | --- | --- |
+| pan\|bar | 1 | q\ |
+| plain | 2 | z\w |
