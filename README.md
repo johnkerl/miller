@@ -2,6 +2,44 @@
 
 **Miller is like awk, sed, cut, join, and sort for data formats such as CSV, TSV, JSON, JSON Lines, and positionally-indexed.**
 
+```bash
+brew install miller    # or apt-get, yum, choco, winget, ... -- see Installing below
+```
+
+Group-by aggregation on a CSV file:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f stats1 -a count,mean,max -f quantity -g shape example.csv
+shape    quantity_count quantity_mean quantity_max
+triangle 3              68.34         81.23
+square   4              76.60         79.28
+circle   3              47.10         63.98
+```
+
+Computed columns, sort, and top-N, chained with `then`:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f put '$total = $quantity * $rate' \
+    then sort -nr total then head -n 3 then cut -f color,shape,quantity,rate,total example.csv
+color  shape    quantity rate total
+red    square   77.20    9.53 735.78
+purple triangle 81.23    8.59 697.84
+purple square   72.37    8.24 596.57
+```
+
+Nested JSON Lines (API logs, eval results, fine-tuning datasets) flattened to CSV, streaming,
+so files larger than RAM are fine:
+
+```
+$ mlr --ijsonl --ocsv cat llm-calls.jsonl
+model,usage.in,usage.out
+a,10,3
+b,7,9
+```
+
+The `example.csv` file is [here](https://github.com/johnkerl/miller/blob/main/docs/src/example.csv).
+For more, see [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min).
+
 # What can Miller do for me?
 
 With Miller, you get to use named fields without needing to count positional
