@@ -1001,6 +1001,16 @@ var FileFormatFlagSection = FlagSection{
 		},
 
 		{
+			name: "--recutils-arrays",
+			help: "Read repeated field names within a recutils record as an array of values in input order.",
+			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
+				options.ReaderOptions.RecutilsArrays = true
+				*pargi += 1
+				return nil
+			},
+		},
+
+		{
 			name: "--inidx",
 			help: "Use NIDX format for input data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
@@ -3417,7 +3427,7 @@ var CSVTSVOnlyFlagSection = FlagSection{
 		{
 			name:     "--allow-ragged-csv-input",
 			altNames: []string{"--ragged", "--allow-ragged-tsv-input"},
-			help:     "If a data line has fewer fields than the header line, fill remaining keys with empty string. If a data line has more fields than the header line, use integer field labels as in the implicit-header case.",
+			help:     "If a data line has fewer fields than the header line, fill remaining keys with empty string -- except for CSV, where the remaining keys are left absent: use `mlr unsparsify --from-header` to fill them. If a data line has more fields than the header line, use integer field labels as in the implicit-header case.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.AllowRaggedCSVInput = true
 				*pargi += 1
@@ -3834,6 +3844,16 @@ var OutputColorizationFlagSection = FlagSection{
 			help:     "Instructs Miller to not colorize any output.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				colorizer.SetColorization(colorizer.ColorizeOutputNever)
+				*pargi += 1
+				return nil
+			},
+		},
+
+		{
+			name: "--pass-terminal-escapes",
+			help: "Leave ESC/BEL and other C0 controls in record keys/values intact when writing to a TTY. By default Miller caret-escapes them (like `cat -v`) so untrusted field data cannot drive the terminal.",
+			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
+				colorizer.SetPassThroughTerminalEscapes(true)
 				*pargi += 1
 				return nil
 			},

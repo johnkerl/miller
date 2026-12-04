@@ -21,10 +21,11 @@ type RecordReaderCSV struct {
 	csvLazyQuotes       bool  // Maps directly to Go's CSV library's LazyQuotes
 	csvTrimLeadingSpace bool  // Maps directly to Go's CSV library's TrimLeadingSpace
 
-	filename   string
-	rowNumber  int64
-	needHeader bool
-	header     []string
+	filename             string
+	rowNumber            int64
+	needHeader           bool
+	header               []string
+	duplicateHeaderNames map[string]bool
 	// headerIsUnique lets records skip the per-field duplicate-key lookup.
 	// The first record with a full set of fields sets it, so that a file with
 	// no such records does not pay for the check.
@@ -86,8 +87,11 @@ func (reader *RecordReaderCSV) Read(
 				if err != nil {
 					errorChannel <- err
 				} else {
-					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
+					done := reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if done {
+						break
+					}
 				}
 			}
 		}
@@ -95,6 +99,9 @@ func (reader *RecordReaderCSV) Read(
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
+// processHandle returns whether the scanner received a downstream-done signal.
+// Keep that state across files: the scanner consumes the signal, so the next
+// file must not wait for another one.
 func (reader *RecordReaderCSV) processHandle(
 	handle io.Reader,
 	filename string,
@@ -102,7 +109,7 @@ func (reader *RecordReaderCSV) processHandle(
 	readerChannel chan<- []*types.RecordAndContext, // list of *types.RecordAndContext
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
-) {
+) bool {
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -111,6 +118,7 @@ func (reader *RecordReaderCSV) processHandle(
 	reader.rowNumber = 0
 	reader.needHeader = !reader.readerOptions.UseImplicitHeader
 	reader.header = nil
+	reader.duplicateHeaderNames = nil
 
 	csvReader := csv.NewReader(NewBOMStrippingReader(handle))
 	csvReader.Comma = rune(reader.ifs0)
@@ -124,9 +132,13 @@ func (reader *RecordReaderCSV) processHandle(
 		}
 	}
 
-	csvRecordsChannel := make(chan [][]string, recordsPerBatch)
-	go channelizedCSVRecordScanner(csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel,
-		recordsPerBatch)
+	csvRecordsChannel := make(chan [][]string, readAheadBatches)
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedCSVRecordScanner(
+			csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(csvRecordsChannel, errorChannel, context)
@@ -137,6 +149,7 @@ func (reader *RecordReaderCSV) processHandle(
 			break
 		}
 	}
+	return <-scannerDone
 }
 
 // TODO: comment
@@ -146,7 +159,7 @@ func channelizedCSVRecordScanner(
 	downstreamDoneChannel <-chan bool, // for mlr head
 	errorChannel chan error,
 	recordsPerBatch int64,
-) {
+) bool {
 	i := int64(0)
 	done := false
 
@@ -192,6 +205,7 @@ func channelizedCSVRecordScanner(
 	}
 	csvRecordsChannel <- csvRecords
 	close(csvRecordsChannel) // end-of-stream marker
+	return done
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
@@ -234,7 +248,11 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			}
 
 			reader.header = csvRecord
+			if dedupeFieldNames {
+				reader.duplicateHeaderNames = getDuplicateFieldNames(reader.header)
+			}
 			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 			reader.rowNumber++
 			reader.needHeader = false
 			continue
@@ -253,6 +271,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 				reader.header[i] = strconv.Itoa(i + 1)
 			}
 			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 		}
 
 		record := arena.NewRecord()
@@ -306,7 +325,21 @@ func (reader *RecordReaderCSV) getRecordBatch(
 					arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
 				}
 			}
-			// if nh > nd: leave it short. This is a job for unsparsify.
+			// Keep unique missing fields absent, as before. Missing duplicate
+			// header fields need an explicit VOID value so the deduped column
+			// remains part of the row schema.
+			if nh > nd && len(reader.duplicateHeaderNames) > 0 {
+				for i := nd; i < nh; i++ {
+					key := reader.header[i]
+					if !reader.duplicateHeaderNames[key] {
+						continue
+					}
+					if _, err := record.PutReferenceMaybeDedupe(key, mlrval.VOID.Copy(), true); err != nil {
+						errorChannel <- err
+						return
+					}
+				}
+			}
 		}
 
 		context.UpdateForInputRecord()
@@ -319,6 +352,22 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	}
 
 	return recordsAndContexts, false
+}
+
+func getDuplicateFieldNames(fieldNames []string) map[string]bool {
+	seen := make(map[string]bool, len(fieldNames))
+	var duplicates map[string]bool
+	for _, fieldName := range fieldNames {
+		if seen[fieldName] {
+			if duplicates == nil {
+				duplicates = make(map[string]bool)
+			}
+			duplicates[fieldName] = true
+		} else {
+			seen[fieldName] = true
+		}
+	}
+	return duplicates
 }
 
 // allUnique returns true if no string appears twice in keys.

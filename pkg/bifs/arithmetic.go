@@ -296,6 +296,11 @@ func divide_n_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 		return mlrval.FromFloat(float64(a) / float64(b))
 	}
 
+	// math.MinInt64 / -1 does not fit in an int, so it overflows to float.
+	if a == math.MinInt64 && b == -1 {
+		return mlrval.FromFloat(-float64(a))
+	}
+
 	// Pythonic division, not C division.
 	if a%b == 0 {
 		return mlrval.FromInt(a / b)
@@ -347,6 +352,11 @@ func int_divide_n_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	if b == 0 {
 		// Compute inf/nan as with floats rather than fatal runtime FPE on integer divide by zero
 		return mlrval.FromFloat(float64(a) / float64(b))
+	}
+
+	// math.MinInt64 // -1 does not fit in an int, so it overflows to float.
+	if a == math.MinInt64 && b == -1 {
+		return mlrval.FromFloat(-float64(a))
 	}
 
 	// Pythonic division, not C division.

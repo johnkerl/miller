@@ -356,13 +356,17 @@ Most useful for format conversions (see [File Formats](file-formats.md)) and con
 Usage: mlr cat [options]
 Passes input records directly to output. Most useful for format conversion.
 Options:
--n         Prepend field "n" to each record with record-counter starting at 1.
--N {name}  Prepend field {name} to each record with record-counter starting at
-           1.
--g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
---filename Prepend current filename to each record.
---filenum  Prepend current filenum (1-up) to each record.
--h|--help  Show this message.
+-n          Prepend field "n" to each record with record-counter starting at 1.
+-N {name}   Prepend field {name} to each record with record-counter starting at
+            1.
+--start {n} First record to number (default 1).
+--step {n}  Number every {n}th record from --start (default 1). Other records
+            get an empty counter field.
+-g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+--filename  Prepend current filename to each record.
+--filenum   Prepend current filenum (1-up) to each record.
+-h|--help   Show this message.
+--start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -416,6 +420,19 @@ c 9
 n,a,b,c
 1,1,2,3
 2,4,5,6
+3,7,8,9
+</pre>
+
+To keep every record and number selected rows, use `--start` and `--step`.
+This example writes `1`, an empty field, `3`, and so on. With `-g`, the record numbers are counted separately within each group.
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv cat -N row --start 1 --step 2 data/a.csv data/b.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+row,a,b,c
+1,1,2,3
+,4,5,6
 3,7,8,9
 </pre>
 
@@ -1936,6 +1953,9 @@ Options:
 --rp {text}                          Additional prefix for non-join output field
                                      names from the right file(s). Applies to
                                      paired and unpaired output records.
+--rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                     file, in command-line order. The last
+                                     prefix is used for any remaining files.
 --np                                 Do not emit paired records.
 --ul                                 Emit unpaired records from the left file.
 --ur                                 Emit unpaired records from the right
@@ -2128,6 +2148,11 @@ a left_b left_c right_b right_c
 1 2      3      4       5
 1 4      5      4       5
 </pre>
+
+With several right input files, `--rp-list old_,new_` prefixes fields from the
+first file with `old_` and fields from each later file with `new_`. This also
+applies to unpaired right records emitted by `--ur`. For CSV output, add
+`then unsparsify` to collect the prefixed fields under one header.
 
 Use zero join columns:
 
@@ -2585,9 +2610,11 @@ Options:
 --across-fields      Explode/implode across fields. One of --across-records or
                      --across-fields is required.
 -f {field name}      Required field name to operate on.
--r {field names}     Like -f but treat arguments as a regular expression. Match
-                     all field names and operate on each in record order.
-                     Example: -r '^[xy]$'.
+-r {field names}     Regular expression for field names. With --explode, operate
+                     on each match. With --implode --values --across-fields,
+                     join nonempty matching values in record order.
+-o {field name}      Output field for --implode --values --across-fields -r.
+                     Defaults to the pattern text.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records
@@ -2633,6 +2660,19 @@ Notes:
   e.g. by default the former is semicolon and the latter is comma.
 See also mlr reshape.
 </pre>
+
+Use a field-name pattern to join a variable number of columns in each record.
+For example, a CSV with columns `id,tag:0,tag:1,tag:2` and a row `1,red,,blue`
+produces `1,red;blue` under the header `id,tag` with this command:
+
+```sh
+mlr --csv nest --implode --values --across-fields -r '^tag:[0-9]+$' -o tag input.csv
+```
+
+Matching values are joined in field order. Empty strings are skipped. A record
+with only empty matches gets an empty output field. Records with no matching
+field pass through. The result occupies the first matching field’s position.
+If the output name belongs to a separate, nonmatching field, that field is updated in place.
 
 ## nothing
 
@@ -5127,10 +5167,26 @@ Options:
                             empty string.
 -f {a,b,c}                  Specify field names to be operated on; others are
                             not modified and operation is streaming.
+--from-header               Operate on the field names from the header line of
+                            the current input file; others are not modified and
+                            operation is streaming. Use this with --ragged to
+                            fill in the trailing fields of data lines which are
+                            shorter than the header line. Applies to CSV, TSV,
+                            CSV-lite, PPRINT, and markdown input, and does
+                            nothing for input formats without a header line. Can
+                            be used with -f.
+--only-header               Stream records with exactly the fields in each input
+                            header, in header order. Fill missing fields and
+                            discard extra fields. Uses the reader's field names,
+                            including implicit headers. Has no effect on formats
+                            without headers. Incompatible with -f.
 -h|--help                   Show this message.
 Example: if the input is two records, one being 'a=1,b=2' and the other
 being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
 'a=,b=3,c=4'.
+Example: if the CSV input has header line 'a,b,c' and data lines '1,2' and
+'4,5,6', then 'mlr --csv --ragged unsparsify --from-header' gives 'a,b,c',
+'1,2,', and '4,5,6'.
 </pre>
 
 Examples:
@@ -5234,3 +5290,55 @@ a b v u w x
 1 - 2 - - 3
 - - 1 - 2 -
 </pre>
+
+<pre class="pre-highlight-in-pair">
+<b>cat data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a,b,c
+1,2,3
+4,5
+7,8,9,10
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --ojson --allow-ragged-csv-input unsparsify --from-header data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+[
+{
+  "a": 1,
+  "b": 2,
+  "c": 3
+},
+{
+  "a": 4,
+  "b": 5,
+  "c": ""
+},
+{
+  "a": 7,
+  "b": 8,
+  "c": 9,
+  "4": 10
+}
+]
+</pre>
+
+To fit both short and long rows to the input header while streaming:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv --ragged unsparsify --only-header data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a,b,c
+1,2,3
+4,5,
+7,8,9
+</pre>
+
+The fields come from the input reader. With `--implicit-csv-header`, the first
+row supplies the column count and the field names are numbers. `--fill-with`
+fills missing fields and preserves existing empty values. When
+`--no-dedupe-field-names` makes a reader overwrite a repeated key, the value
+available to `unsparsify` is the last one read.
