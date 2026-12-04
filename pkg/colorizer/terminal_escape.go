@@ -66,7 +66,7 @@ func sanitizePayloadForOutput(text string, outputIsStdout bool) string {
 	if passThroughTerminalEscapes {
 		return text
 	}
-	if !(outputIsStdout && stdoutIsATTY) {
+	if !outputIsStdout || !stdoutIsATTY {
 		return text
 	}
 	return EscapeTerminalActive(text)
