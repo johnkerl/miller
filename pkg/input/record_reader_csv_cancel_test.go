@@ -12,13 +12,18 @@ import (
 )
 
 func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
+	const recordsPerFile = 2048
 	for _, format := range []string{"csv", "csvlite", "tsv"} {
-		for _, cancel := range []bool{false, true} {
-			name := format + "/complete"
-			if cancel {
-				name = format + "/cancelled"
-			}
-			t.Run(name, func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			cancel    bool
+			batchSize int64
+		}{
+			{"complete", false, 1},
+			{"cancel", true, 1},
+			{"cancel-batched", true, 32},
+		} {
+			t.Run(format+"/"+tc.name, func(t *testing.T) {
 				dir := t.TempDir()
 				extension := ".csv"
 				separator := ","
@@ -28,11 +33,11 @@ func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
 				}
 				first := filepath.Join(dir, "first"+extension)
 				second := filepath.Join(dir, "second"+extension)
-				data := "a" + separator + "b\n" + strings.Repeat("1"+separator+"2\n", 100)
+				data := "a" + separator + "b\n" + strings.Repeat("1"+separator+"2\n", recordsPerFile)
 				if err := os.WriteFile(first, []byte(data), 0600); err != nil {
 					t.Fatal(err)
 				}
-				if !cancel {
+				if !tc.cancel {
 					if err := os.WriteFile(second, []byte(data), 0600); err != nil {
 						t.Fatal(err)
 					}
@@ -42,10 +47,7 @@ func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
 				if err := cli.FinalizeReaderOptions(&options); err != nil {
 					t.Fatal(err)
 				}
-				// Batch size 1 checks cancellation after every record/line and bounds
-				// scanner read-ahead well below the 100-record first file. The
-				// cancelled-case count bound below relies on this small batch size.
-				reader, err := Create(&options, 1)
+				reader, err := Create(&options, tc.batchSize)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -67,11 +69,12 @@ func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
 					}
 					for _, record := range batch {
 						if record.EndOfStream {
-							if cancel && count >= 100 {
-								t.Errorf("cancelled reader consumed all %d records", count)
+							// Allow batches already in flight between the scanner and the decoder.
+							if tc.cancel && int64(count) > 6*tc.batchSize {
+								t.Errorf("cancelled reader emitted %d records with batch size %d", count, tc.batchSize)
 							}
-							if !cancel && count != 200 {
-								t.Errorf("read %d records, want 200", count)
+							if !tc.cancel && count != 2*recordsPerFile {
+								t.Errorf("read %d records, want %d", count, 2*recordsPerFile)
 							}
 							select {
 							case err := <-errorChannel:
@@ -82,7 +85,7 @@ func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
 						}
 						count++
 					}
-					if cancel && !sentDone {
+					if tc.cancel && !sentDone {
 						done <- true
 						sentDone = true
 					}

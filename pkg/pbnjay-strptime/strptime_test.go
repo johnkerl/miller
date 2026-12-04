@@ -215,6 +215,13 @@ var testData = []testDataType{
 		true,
 		1710374400,
 	},
+	// Space-padded and unpadded hours, including adjacent fields and range limits.
+	{"1970-01-01  7 05", "%F %k %M", true, 7*3600 + 5*60},
+	{"1970-01-01  705PM", "%F %l%M%p", true, 19*3600 + 5*60},
+	{"1970-01-01 7", "%F %k", true, 7 * 3600},
+	{"1970-01-01 24", "%F %k", false, 0},
+	{"1970-01-01  0 PM", "%F %l %p", false, 0},
+	{"1970-01-01 13 PM", "%F %l %p", false, 0},
 	// %c, %x, %X shorthands.
 	{
 		"Mon Mar  4 11:41:08 2024",
@@ -300,4 +307,30 @@ func TestTruncatedAndLiteralMismatchInputs(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(1709510400), gotTrailing.Unix())
 	})
+}
+
+func TestDanglingPercentFormat(t *testing.T) {
+	loc := time.FixedZone("TEST", 3600)
+	for _, tc := range []struct {
+		name   string
+		input  string
+		format string
+	}{
+		{"after_directive", "2024%", "%Y%"},
+		{"literal_only", "%", "%"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct {
+				fnName string
+				fn     func() (time.Time, error)
+			}{
+				{"Parse", func() (time.Time, error) { return Parse(tc.input, tc.format) }},
+				{"ParseLocal", func() (time.Time, error) { return ParseLocal(tc.input, tc.format) }},
+				{"ParseLocation", func() (time.Time, error) { return ParseLocation(tc.input, tc.format, loc) }},
+			} {
+				_, err := call.fn()
+				assert.ErrorIs(t, err, ErrFormatUnsupported, "%s(%q, %q)", call.fnName, tc.input, tc.format)
+			}
+		})
+	}
 }

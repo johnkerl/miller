@@ -479,6 +479,8 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --pprint or --p2p        Use PPRINT format for input and output data.
        --recutils               Use GNU recutils (.rec) format for input and output
                                 data.
+       --recutils-arrays        Read repeated field names within a recutils record as
+                                an array of values in input order.
        --tsv or -t or --t2t     Use TSV format for input and output data.
        --tsvlite                Use TSV-lite format for input and output data.
        --usv or --usvlite       Use USV format for input and output data.
@@ -1117,13 +1119,17 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        Usage: mlr cat [options]
        Passes input records directly to output. Most useful for format conversion.
        Options:
-       -n         Prepend field "n" to each record with record-counter starting at 1.
-       -N {name}  Prepend field {name} to each record with record-counter starting at
-                  1.
-       -g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
-       --filename Prepend current filename to each record.
-       --filenum  Prepend current filenum (1-up) to each record.
-       -h|--help  Show this message.
+       -n          Prepend field "n" to each record with record-counter starting at 1.
+       -N {name}   Prepend field {name} to each record with record-counter starting at
+                   1.
+       --start {n} First record to number (default 1).
+       --step {n}  Number every {n}th record from --start (default 1). Other records
+                   get an empty counter field.
+       -g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+       --filename  Prepend current filename to each record.
+       --filenum   Prepend current filenum (1-up) to each record.
+       -h|--help   Show this message.
+       --start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 
    1mcheck0m
        Usage: mlr check [options]
@@ -1571,6 +1577,9 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --rp {text}                          Additional prefix for non-join output field
                                             names from the right file(s). Applies to
                                             paired and unpaired output records.
+       --rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                            file, in command-line order. The last
+                                            prefix is used for any remaining files.
        --np                                 Do not emit paired records.
        --ul                                 Emit unpaired records from the left file.
        --ur                                 Emit unpaired records from the right
@@ -1738,9 +1747,11 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --across-fields      Explode/implode across fields. One of --across-records or
                             --across-fields is required.
        -f {field name}      Required field name to operate on.
-       -r {field names}     Like -f but treat arguments as a regular expression. Match
-                            all field names and operate on each in record order.
-                            Example: -r '^[xy]$'.
+       -r {field names}     Regular expression for field names. With --explode, operate
+                            on each match. With --implode --values --across-fields,
+                            join nonempty matching values in record order.
+       -o {field name}      Output field for --implode --values --across-fields -r.
+                            Defaults to the pattern text.
        --nested-fs {string} Field separator for nested values. Defaults to ";".
        --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
        --evar {string}      Shorthand for --explode --values --across-records
@@ -2634,6 +2645,11 @@ This is simply a copy of what you should see on running `man mlr` at a command p
                                    CSV-lite, PPRINT, and markdown input, and does
                                    nothing for input formats without a header line. Can
                                    be used with -f.
+       --only-header               Stream records with exactly the fields in each input
+                                   header, in header order. Fill missing fields and
+                                   discard extra fields. Uses the reader's field names,
+                                   including implicit headers. Has no effect on formats
+                                   without headers. Incompatible with -f.
        -h|--help                   Show this message.
        Example: if the input is two records, one being 'a=1,b=2' and the other
        being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
@@ -4220,5 +4236,5 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-11-28                         4mMILLER24m(1)
+                                  2026-12-02                         4mMILLER24m(1)
 </pre>

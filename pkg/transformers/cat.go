@@ -3,6 +3,7 @@ package transformers
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
@@ -15,6 +16,8 @@ const verbNameCat = "cat"
 var catOptions = []OptionSpec{
 	{Flag: "-n", Type: "bool", Desc: "Prepend field \"n\" to each record with record-counter starting at 1."},
 	{Flag: "-N", Arg: "{name}", Type: "string", Desc: "Prepend field {name} to each record with record-counter starting at 1."},
+	{Flag: "--start", Arg: "{n}", Type: "int", Desc: "First record to number (default 1)."},
+	{Flag: "--step", Arg: "{n}", Type: "int", Desc: "Number every {n}th record from --start (default 1). Other records get an empty counter field."},
 	{Flag: "-g", Arg: "{a,b,c}", Type: "csv-list", Desc: "Optional group-by-field names for counters, e.g. a,b,c."},
 	{Flag: "--filename", Type: "bool", Desc: "Prepend current filename to each record."},
 	{Flag: "--filenum", Type: "bool", Desc: "Prepend current filenum (1-up) to each record."},
@@ -34,6 +37,7 @@ func transformerCatUsage(
 	fmt.Fprintf(o, "Usage: %s %s [options]\n", "mlr", verbNameCat)
 	fmt.Fprintf(o, "Passes input records directly to output. Most useful for format conversion.\n")
 	WriteVerbOptions(o, catOptions)
+	fmt.Fprintln(o, "--start and --step use field n unless -N supplies a name. With -g, numbering is per group.")
 }
 
 func transformerCatParseCLI(
@@ -53,6 +57,7 @@ func transformerCatParseCLI(
 	// Parse local flags
 	doCounters := false
 	counterFieldName := ""
+	counterStart, counterStep := int64(1), int64(1)
 	var groupByFieldNames []string = nil
 	doFileName := false
 	doFileNum := false
@@ -81,6 +86,22 @@ func transformerCatParseCLI(
 				return nil, err
 			}
 
+		case "--start", "--step":
+			arg, err := cli.VerbGetStringArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			n, err := strconv.ParseInt(arg, 10, 64)
+			if err != nil || n < 1 {
+				return nil, cli.VerbErrorf(verb, "%s requires a positive integer, got %q", opt, arg)
+			}
+			if opt == "--start" {
+				counterStart = n
+			} else {
+				counterStep = n
+			}
+			doCounters = true
+
 		case "-g":
 			groupByFieldNames, err = cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
 			if err != nil {
@@ -102,6 +123,9 @@ func transformerCatParseCLI(
 	if !doConstruct { // All transformers must do this for main command-line parsing
 		return nil, nil
 	}
+	if doCounters && counterFieldName == "" {
+		counterFieldName = "n"
+	}
 
 	transformer, err := NewTransformerCat(
 		doCounters,
@@ -113,6 +137,8 @@ func transformerCatParseCLI(
 	if err != nil {
 		return nil, err
 	}
+	transformer.counterStart = counterStart
+	transformer.counterStep = counterStep
 
 	return transformer, nil
 }
@@ -122,6 +148,8 @@ type TransformerCat struct {
 	groupByFieldNames []string
 
 	counter          int64
+	counterStart     int64
+	counterStep      int64
 	countsByGroup    map[string]int64
 	counterFieldName string
 
@@ -147,6 +175,8 @@ func NewTransformerCat(
 		doCounters:        doCounters,
 		groupByFieldNames: groupByFieldNames,
 		counter:           0,
+		counterStart:      1,
+		counterStep:       1,
 		countsByGroup:     make(map[string]int64),
 		counterFieldName:  counterFieldName,
 		doFileName:        doFileName,
@@ -199,6 +229,14 @@ func (tr *TransformerCat) simpleCat(
 	return nil
 }
 
+func (tr *TransformerCat) prependCounter(record *mlrval.Mlrmap, counter int64) {
+	value := mlrval.VOID
+	if counter >= tr.counterStart && (tr.counterStep == 1 || (counter-tr.counterStart)%tr.counterStep == 0) {
+		value = mlrval.FromInt(counter)
+	}
+	record.PrependCopy(tr.counterFieldName, value)
+}
+
 func (tr *TransformerCat) countersUngrouped(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
@@ -208,8 +246,7 @@ func (tr *TransformerCat) countersUngrouped(
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		tr.counter++
-		key := tr.counterFieldName
-		inrec.PrependCopy(key, mlrval.FromInt(tr.counter))
+		tr.prependCounter(inrec, tr.counter)
 
 		if tr.doFileName {
 			inrec.PrependCopy("filename", mlrval.FromString(inrecAndContext.Context.FILENAME))
@@ -247,8 +284,7 @@ func (tr *TransformerCat) countersGrouped(
 			tr.countsByGroup[groupingKey] = counter
 		}
 
-		key := tr.counterFieldName
-		inrec.PrependCopy(key, mlrval.FromInt(counter))
+		tr.prependCounter(inrec, counter)
 
 		if tr.doFileName {
 			inrec.PrependCopy("filename", mlrval.FromString(inrecAndContext.Context.FILENAME))
