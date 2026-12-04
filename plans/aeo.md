@@ -49,8 +49,60 @@ You don't need to aggressively market on social media; instead, plant high-utili
   (e.g., CSV group-by aggregation, JSON-to-CSV conversion, and in-place column math) above the fold
   lets a skimming visitor immediately see why they should brew install miller right now.
 
-If you'd like to explore any of these lightly, we could:
+## Status
 
-- Draft a "Miller vs. jq / awk / DuckDB" comparison section for your docs
-- Rewrite the top of the README to lead with high-impact one-liners
-- Put together an llms.txt template tailored to Miller's core verbs and DSL
+- README leads with copy-pasteable one-liners (item 4, plus the JSONL point from item 2):
+  https://github.com/johnkerl/miller/pull/2367. Adds `docs/src/llm-calls.jsonl` so the JSONL
+  example is reproducible.
+- llms.txt (item 1): https://github.com/johnkerl/miller/pull/2368. Adds `docs/src/llms.txt`, links
+  to it from the README and `ai.md`, and adds a `<link rel="alternate">` to every docs page's
+  `<head>` via `docs/overrides/main.html`.
+- Agent-friendly CLI (item 2): already in place before this plan, via `ai.md`, `agent-skill.md`,
+  `mcp-server.md`, `mlr skill install`, and `mlr mcp`. The remaining gap was promotion, which the
+  README link in https://github.com/johnkerl/miller/pull/2368 covers.
+
+## How llms.txt gets served
+
+- Read the Docs serves `llms.txt` and `llms-full.txt` at the domain root
+  (https://miller.readthedocs.io/llms.txt) from the build output of the project's **default
+  version**. For MkDocs the file only has to be in `docs_dir` (`docs/src`). See
+  https://docs.readthedocs.com/platform/en/stable/reference/llms-txt.html.
+- The default version is the latest release tag (6.23.1 as of December 2026), so the root URL
+  starts working with the first release that includes the file. Until then it's at
+  https://miller.readthedocs.io/en/latest/llms.txt.
+- Option: a Read the Docs "exact redirect" from `/llms.txt` to `/en/latest/llms.txt` would make the
+  root URL work immediately, and would track `latest` rather than the release.
+
+## How models find llms.txt
+
+- Agents and tools that probe `https://SITE/llms.txt` when given a docs URL. Which ones do this,
+  and how reliably, is unverified.
+- Doc-indexing services that take an llms.txt URL. The most useful is Context7, which coding agents
+  query through its MCP server.
+- Training crawls may pick it up like any public page. No major model provider is known to treat
+  llms.txt specially when crawling, so this is a minor benefit.
+- Links: README, `ai.md`, and the `<head>` link on every docs page.
+
+## Next steps
+
+- After the next release, check that https://miller.readthedocs.io/llms.txt resolves.
+- Submit to Context7 at https://context7.com/add-library (or its API,
+  https://context7.com/docs/api-reference/add-library/add-an-llmstxt-file). Things to check first:
+  - Whether Context7 already indexes Miller from the GitHub repo: search https://context7.com for
+    "miller".
+  - Context7 indexes the Markdown files that llms.txt links to. Our links go to HTML pages, so see
+    what it actually picks up.
+- Public llms.txt directories are mainly for people to browse, and no agent is known to read them.
+  Low value; submit only if it's free and quick:
+  - llmstxt.site: https://github.com/krish-adi/llmstxt-site (submission form)
+  - llms.txt hub: https://www.producthunt.com/products/llms-txt-hub
+  - llmstxtdirectory.org: https://www.producthunt.com/products/llmstxtdirectory-org (add by
+    messaging its creator on X)
+  - /llms.txt directory form: https://tally.so/r/wAydjB
+- `llms-full.txt`: possibly generated during the docs build from `mlr help` output (verbs,
+  functions, keywords, flags), so it stays in sync with each release.
+- "Miller vs. jq / awk / qsv / DuckDB" comparison page (item 1). Existing material to build on:
+  the "Related tools" section of `why.md`, and `unix-toolkit-context.md`.
+- GitHub topics (item 3): the repo has `csv`, `json`, `tsv`, `streaming-data`, and others, but not
+  `jsonl`, `json-lines`, `etl`, or `llm`.
+- Awesome-lists and "recipe" posts (item 3): not started.
