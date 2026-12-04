@@ -106,7 +106,7 @@ and expect it to work.
 [![deepwiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/johnkerl/miller)
 
 * [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min)
-* [Miller and AI](https://miller.readthedocs.io/en/latest/ai/): the Miller agent skill, MCP server, and [llms.txt](https://miller.readthedocs.io/en/latest/llms.txt)
+* [Miller and AI](https://miller.readthedocs.io/en/main/ai/): the Miller agent skill, MCP server, and [llms.txt](https://miller.readthedocs.io/en/main/llms.txt) <!-- TODO: main -> latest after the next release -->
 * [A Guide To Command-Line Data Manipulation](https://www.smashingmagazine.com/2022/12/guide-command-line-data-manipulation-cli-miller)
 * [A quick tutorial on Miller](https://www.ict4g.net/adolfo/notes/data-analysis/miller-quick-tutorial.html)
 * [Miller Exercises](https://github.com/GuilloteauQ/miller-exercises)
