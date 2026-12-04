@@ -32,12 +32,15 @@ so files larger than RAM are fine:
 
 ```
 $ mlr --ijsonl --ocsv cat llm-calls.jsonl
-model,usage.in,usage.out
-a,10,3
-b,7,9
+id,model,usage.input_tokens,usage.output_tokens,latency_ms
+req-001,model-a,1200,310,842
+req-002,model-b,450,95,391
+req-003,model-a,2300,780,1630
 ```
 
-The `example.csv` file is [here](https://github.com/johnkerl/miller/blob/main/docs/src/example.csv).
+The example files are
+[example.csv](https://github.com/johnkerl/miller/blob/main/docs/src/example.csv) and
+[llm-calls.jsonl](https://github.com/johnkerl/miller/blob/main/docs/src/llm-calls.jsonl).
 For more, see [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min).
 
 # What can Miller do for me?
