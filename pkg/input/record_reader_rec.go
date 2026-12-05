@@ -168,7 +168,6 @@ func (reader *RecordReaderREC) recordFromRECLines(
 	stanza []string,
 ) (*mlrval.Mlrmap, error) {
 	record := reader.recordArena.NewRecord()
-	dedupeFieldNames := reader.readerOptions.DedupeFieldNames
 
 	joinedLines := joinRECBackslashContinuations(stanza)
 
@@ -178,7 +177,20 @@ func (reader *RecordReaderREC) recordFromRECLines(
 	}
 
 	for _, field := range fields {
-		reader.recordArena.PutDeferred(record, field.key, field.value, dedupeFieldNames)
+		if !reader.readerOptions.RecutilsArrays {
+			reader.recordArena.PutDeferred(record, field.key, field.value, reader.readerOptions.DedupeFieldNames)
+			continue
+		}
+		values := record.Get(field.key)
+		if values == nil {
+			reader.recordArena.PutDeferredNew(record, field.key, field.value)
+			continue
+		}
+		if !values.IsArray() {
+			values = mlrval.FromSingletonArray(values)
+			record.PutReference(field.key, values)
+		}
+		values.ArrayAppend(mlrval.FromDeferredType(field.value))
 	}
 
 	return record, nil

@@ -2,8 +2,10 @@ package strptime
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testDataType struct {
@@ -213,6 +215,25 @@ var testData = []testDataType{
 		true,
 		1710374400,
 	},
+	// Full names can be followed by another field or by a literal that occurs in the name itself.
+	{"1970-September", "%Y-%B", true, 243 * 86400},
+	{"1970-01-07 WEDNESDAY", "%F %A", true, 6 * 86400},
+	{"1970-WednesdaySeptember02", "%Y-%A%B%d", true, 244 * 86400},
+	{"1970-May02", "%Y-%B%d", true, 121 * 86400},
+	{"1970-Septemberber02", "%Y-%Bber%d", true, 244 * 86400},
+	{"1970-Sept", "%Y-%B", false, 0},
+	{"1970-WednesdayX", "%Y-%A", false, 0},
+	{"1970-January", "%Y-%B.%f", true, 0},
+	{"Wednesday 1970", "%A.%f %Y", true, 0},
+	{"Januarytag 1970", "%Btag.%f %Y", true, 0},
+	{"JanuaryBAD 1970", "%Btag.%f %Y", false, 0},
+	// Space-padded and unpadded hours, including adjacent fields and range limits.
+	{"1970-01-01  7 05", "%F %k %M", true, 7*3600 + 5*60},
+	{"1970-01-01  705PM", "%F %l%M%p", true, 19*3600 + 5*60},
+	{"1970-01-01 7", "%F %k", true, 7 * 3600},
+	{"1970-01-01 24", "%F %k", false, 0},
+	{"1970-01-01  0 PM", "%F %l %p", false, 0},
+	{"1970-01-01 13 PM", "%F %l %p", false, 0},
 	// %c, %x, %X shorthands.
 	{
 		"Mon Mar  4 11:41:08 2024",
@@ -244,5 +265,84 @@ func TestStrptime(t *testing.T) {
 		} else {
 			assert.NotNil(t, err)
 		}
+	}
+}
+
+func TestTruncatedAndLiteralMismatchInputs(t *testing.T) {
+	mismatchCases := []struct {
+		name   string
+		input  string
+		format string
+	}{
+		{"empty_before_prefix", "", "prefix %Y"},
+		{"short_before_prefix", "x", "prefix %Y"},
+		{"partial_prefix", "prefi", "prefix %Y"},
+		{"missing_trailing_percent", "1970-01-01", "%F%%"},
+		{"empty_percent_literal", "", "%%"},
+		{"short_percent_literal", "a", "x%%"},
+		{"truncated_c_after_day", "Mon Mar 4", "%c"},
+		{"truncated_c_after_padded_day", "Mon Mar  4", "%c"},
+		{"truncated_c_after_month", "Mon Mar ", "%c"},
+		{"truncated_c_after_weekday", "Mon ", "%c"},
+		{"percent_e_missing_literal", "4", "%eabc"},
+		{"percent_e_partial_literal", " 4ab", "%eabc"},
+		{"percent_e_wrong_literal", "4xxx2024", "%eabc%Y"},
+	}
+
+	loc := time.FixedZone("TEST", 3600)
+	for _, tc := range mismatchCases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct {
+				fnName string
+				fn     func() (time.Time, error)
+			}{
+				{"Parse", func() (time.Time, error) { return Parse(tc.input, tc.format) }},
+				{"ParseLocal", func() (time.Time, error) { return ParseLocal(tc.input, tc.format) }},
+				{"ParseLocation", func() (time.Time, error) { return ParseLocation(tc.input, tc.format, loc) }},
+			} {
+				_, err := call.fn()
+				assert.ErrorIs(t, err, ErrFormatMismatch, "%s(%q, %q)", call.fnName, tc.input, tc.format)
+			}
+		})
+	}
+
+	t.Run("percent_e_with_matching_literal", func(t *testing.T) {
+		got, err := Parse("Mar 4abc2024", "%b %eabc%Y")
+		require.NoError(t, err)
+		assert.Equal(t, int64(1709510400), got.Unix())
+
+		gotPadded, err := Parse("Mar  4abc2024", "%b %eabc%Y")
+		require.NoError(t, err)
+		assert.Equal(t, int64(1709510400), gotPadded.Unix())
+
+		gotTrailing, err := Parse("2024-03-4abc", "%Y-%m-%eabc")
+		require.NoError(t, err)
+		assert.Equal(t, int64(1709510400), gotTrailing.Unix())
+	})
+}
+
+func TestDanglingPercentFormat(t *testing.T) {
+	loc := time.FixedZone("TEST", 3600)
+	for _, tc := range []struct {
+		name   string
+		input  string
+		format string
+	}{
+		{"after_directive", "2024%", "%Y%"},
+		{"literal_only", "%", "%"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, call := range []struct {
+				fnName string
+				fn     func() (time.Time, error)
+			}{
+				{"Parse", func() (time.Time, error) { return Parse(tc.input, tc.format) }},
+				{"ParseLocal", func() (time.Time, error) { return ParseLocal(tc.input, tc.format) }},
+				{"ParseLocation", func() (time.Time, error) { return ParseLocation(tc.input, tc.format, loc) }},
+			} {
+				_, err := call.fn()
+				assert.ErrorIs(t, err, ErrFormatUnsupported, "%s(%q, %q)", call.fnName, tc.input, tc.format)
+			}
+		})
 	}
 }

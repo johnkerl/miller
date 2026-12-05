@@ -77,6 +77,7 @@ type TReaderOptions struct {
 	CSVTrimLeadingSpace  bool
 	BarredPprintInput    bool
 	IncrementImplicitKey bool
+	RecutilsArrays       bool
 
 	FixedWidthSpec string
 

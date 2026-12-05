@@ -26,7 +26,7 @@ Download a binary:
 
 Using a package manager:
 
-* Linux: `yum install miller` or `apt-get install miller` depending on your flavor of Linux, or [Homebrew](https://docs.brew.sh/linux).
+* Linux: `yum install miller`, `apt-get install miller`, or `zypper install miller` depending on your flavor of Linux, or [Homebrew](https://docs.brew.sh/linux).
 * MacOS: `brew update` and `brew install miller`, or `sudo port selfupdate` and `sudo port install miller`, depending on your preference of [Homebrew](https://brew.sh) or [MacPorts](https://macports.org).
 * Windows: `choco install miller` using [Chocolatey](https://chocolatey.org).
 * Note: Miller 6 was released 2022-01-09; [several platforms](https://github.com/johnkerl/miller/blob/main/README-versions.md) may have Miller 5 available.
@@ -46,7 +46,7 @@ As a first check, you should be able to run `mlr --version` at your system's com
 <b>mlr --version</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-mlr 6.22.0-dev
+mlr 6.23.1-dev
 </pre>
 
 A note on documentation:

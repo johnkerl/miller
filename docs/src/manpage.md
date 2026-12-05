@@ -52,7 +52,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        insertion-ordered hash map.  This encompasses a variety of data
        formats, including but not limited to the familiar CSV, TSV, and JSON.
        (Miller can handle positionally-indexed data as a special case.) This
-       manpage documents mlr 6.22.0-dev.
+       manpage documents mlr 6.23.1-dev.
 
 1mEXAMPLES0m
        mlr --icsv --opprint cat example.csv
@@ -314,8 +314,8 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        Examples:
 
            mlr --prepipe gunzip
-           mlr --prepipe zcat -cf
-           mlr --prepipe xz -cd
+           mlr --prepipe 'zcat -cf'
+           mlr --prepipe 'xz -cd'
            mlr --prepipe cat
 
        Note that this feature is quite general and is not limited to decompression
@@ -360,9 +360,11 @@ This is simply a copy of what you should see on running `man mlr` at a command p
 
        --allow-ragged-csv-input or --ragged or --allow-ragged-tsv-input
                                 If a data line has fewer fields than the header line,
-                                fill remaining keys with empty string. If a data line
-                                has more fields than the header line, use integer
-                                field labels as in the implicit-header case.
+                                fill remaining keys with empty string -- except for
+                                CSV, where the remaining keys are left absent: use
+                                `mlr unsparsify --from-header` to fill them. If a
+                                data line has more fields than the header line, use
+                                integer field labels as in the implicit-header case.
        --csv-trim-leading-space Trims leading spaces in CSV data. Use this for data
                                 like '"foo", "bar' which is non-RFC-4180 compliant,
                                 but common.
@@ -477,6 +479,8 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --pprint or --p2p        Use PPRINT format for input and output data.
        --recutils               Use GNU recutils (.rec) format for input and output
                                 data.
+       --recutils-arrays        Read repeated field names within a recutils record as
+                                an array of values in input order.
        --tsv or -t or --t2t     Use TSV format for input and output data.
        --tsvlite                Use TSV-lite format for input and output data.
        --usv or --usvlite       Use USV format for input and output data.
@@ -1115,13 +1119,17 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        Usage: mlr cat [options]
        Passes input records directly to output. Most useful for format conversion.
        Options:
-       -n         Prepend field "n" to each record with record-counter starting at 1.
-       -N {name}  Prepend field {name} to each record with record-counter starting at
-                  1.
-       -g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
-       --filename Prepend current filename to each record.
-       --filenum  Prepend current filenum (1-up) to each record.
-       -h|--help  Show this message.
+       -n          Prepend field "n" to each record with record-counter starting at 1.
+       -N {name}   Prepend field {name} to each record with record-counter starting at
+                   1.
+       --start {n} First record to number (default 1).
+       --step {n}  Number every {n}th record from --start (default 1). Other records
+                   get an empty counter field.
+       -g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+       --filename  Prepend current filename to each record.
+       --filenum   Prepend current filenum (1-up) to each record.
+       -h|--help   Show this message.
+       --start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 
    1mcheck0m
        Usage: mlr check [options]
@@ -1569,6 +1577,9 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --rp {text}                          Additional prefix for non-join output field
                                             names from the right file(s). Applies to
                                             paired and unpaired output records.
+       --rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                            file, in command-line order. The last
+                                            prefix is used for any remaining files.
        --np                                 Do not emit paired records.
        --ul                                 Emit unpaired records from the left file.
        --ur                                 Emit unpaired records from the right
@@ -1736,9 +1747,11 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --across-fields      Explode/implode across fields. One of --across-records or
                             --across-fields is required.
        -f {field name}      Required field name to operate on.
-       -r {field names}     Like -f but treat arguments as a regular expression. Match
-                            all field names and operate on each in record order.
-                            Example: -r '^[xy]$'.
+       -r {field names}     Regular expression for field names. With --explode, operate
+                            on each match. With --implode --values --across-fields,
+                            join nonempty matching values in record order.
+       -o {field name}      Output field for --implode --values --across-fields -r.
+                            Defaults to the pattern text.
        --nested-fs {string} Field separator for nested values. Defaults to ";".
        --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
        --evar {string}      Shorthand for --explode --values --across-records
@@ -2624,10 +2637,26 @@ This is simply a copy of what you should see on running `man mlr` at a command p
                                    empty string.
        -f {a,b,c}                  Specify field names to be operated on; others are
                                    not modified and operation is streaming.
+       --from-header               Operate on the field names from the header line of
+                                   the current input file; others are not modified and
+                                   operation is streaming. Use this with --ragged to
+                                   fill in the trailing fields of data lines which are
+                                   shorter than the header line. Applies to CSV, TSV,
+                                   CSV-lite, PPRINT, and markdown input, and does
+                                   nothing for input formats without a header line. Can
+                                   be used with -f.
+       --only-header               Stream records with exactly the fields in each input
+                                   header, in header order. Fill missing fields and
+                                   discard extra fields. Uses the reader's field names,
+                                   including implicit headers. Has no effect on formats
+                                   without headers. Incompatible with -f.
        -h|--help                   Show this message.
        Example: if the input is two records, one being 'a=1,b=2' and the other
        being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
        'a=,b=3,c=4'.
+       Example: if the CSV input has header line 'a,b,c' and data lines '1,2' and
+       '4,5,6', then 'mlr --csv --ragged unsparsify --from-header' gives 'a,b,c',
+       '1,2,', and '4,5,6'.
 
 1mFUNCTIONS FOR FILTER/PUT0m
    1mabs0m
@@ -2875,7 +2904,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        $* = fmtifnum($*, "%.6f") formats numeric fields in the current record, leaving non-numeric ones alone
 
    1mfmtnum0m
-        (class=conversion #args=2) Convert int/float/bool to string using printf-style format string (https://pkg.go.dev/fmt), e.g. '$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. This function recurses on array and map values.
+        (class=conversion #args=2) Convert int/float/bool to string using printf-style format string (https://pkg.go.dev/fmt), e.g. '$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. Text after the conversion verb is kept, e.g. 'fmtnum($n, "%d items")'. This function recurses on array and map values.
        Examples:
        $y = fmtnum($x, "%.6f")
        $o = fmtnum($n, "%d")
@@ -3528,7 +3557,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        strmatch(12345, "34") is true
 
    1mstrmatchx0m
-        (class=string #args=2) Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the `=~` operator. As well, while the `=~` operator limits matches to \1 through \9, an arbitrary number are supported here.
+        (class=string #args=2) Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the `=~` operator. As well, while the `=~` operator limits matches to \1 through \9, an arbitrary number are supported here. The positions in full_start, full_end, starts, and ends are 1-up character (not byte) positions, as with substr1.
        Examples:
        strmatchx("a", "abc") returns:
          {
@@ -4207,5 +4236,5 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-09-25                         4mMILLER24m(1)
+                                  2026-12-02                         4mMILLER24m(1)
 </pre>

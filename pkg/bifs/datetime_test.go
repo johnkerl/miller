@@ -22,10 +22,13 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%c",
 		"%x %X",
 		"%Y-%m-%d %H:%M:%S",
+		"%F %k:%M:%S",
+		"%F %l:%M:%S %p",
 	}
 
 	epochSecondsValues := []int64{
 		0,          // 1970-01-01, single-digit day
+		19 * 3600,  // 1970-01-01 19:00:00, single-digit hour on the 12-hour clock
 		1709552468, // 2024-03-04 11:41:08, single-digit day
 		1729555200, // 2024-10-22 00:00:00, double-digit day
 		1735732805, // 2025-01-01 12:00:05, single-digit day, new year
@@ -178,4 +181,49 @@ func TestBIF_datediff(t *testing.T) {
 func TestBIF_strptime_still_unsupported_format_code(t *testing.T) {
 	output := BIF_strptime(mlrval.FromString("2024-03-04 09"), mlrval.FromString("%Y-%m-%d %U"))
 	assert.True(t, output.IsError())
+}
+
+// TestBIF_strptime_outside_nanosecond_range checks that dates too far from the
+// epoch for int64 nanoseconds (before 1678 or after 2262) still parse to the
+// right number of seconds.
+func TestBIF_strptime_outside_nanosecond_range(t *testing.T) {
+	format := mlrval.FromString("%Y-%m-%d")
+	istanbul := mlrval.FromString("Asia/Istanbul")
+	cases := []struct {
+		name   string
+		output *mlrval.Mlrval
+		want   float64
+	}{
+		{"strptime 1500", BIF_strptime(mlrval.FromString("1500-01-01"), format), -14831769600},
+		{"strptime 2500", BIF_strptime(mlrval.FromString("2500-01-01"), format), 16725225600},
+		{"gmt2sec 1500", BIF_gmt2sec(mlrval.FromString("1500-01-01T00:00:00Z")), -14831769600},
+		{"strptime_local 2500", BIF_strptime_local_ternary(mlrval.FromString("2500-01-01"), format, istanbul), 16725214800},
+	}
+	for _, c := range cases {
+		seconds, isNumeric := c.output.GetNumericToFloatValue()
+		assert.True(t, isNumeric, c.name)
+		assert.Equal(t, c.want, seconds, c.name)
+	}
+}
+
+// TestBIF_fsec2hms_fsec2dhms_carry checks that a fraction which rounds up to a
+// whole second at the printed six decimal places carries into the seconds,
+// minutes and hours instead of printing "60" or "010" seconds.
+func TestBIF_fsec2hms_fsec2dhms_carry(t *testing.T) {
+	cases := []struct {
+		input float64
+		hms   string
+		dhms  string
+	}{
+		{1.25, "00:00:01.250000", "1.250000s"},
+		{9.9999999, "00:00:10.000000", "10.000000s"},
+		{59.9999999, "00:01:00.000000", "1m00.000000s"},
+		{3599.9999999, "01:00:00.000000", "1h00m00.000000s"},
+		{86399.9999999, "24:00:00.000000", "1d00h00m00.000000s"},
+		{-59.9999999, "-00:01:00.000000", "-1m00.000000s"},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.hms, BIF_fsec2hms(mlrval.FromFloat(c.input)).String(), "fsec2hms(%v)", c.input)
+		assert.Equal(t, c.dhms, BIF_fsec2dhms(mlrval.FromFloat(c.input)).String(), "fsec2dhms(%v)", c.input)
+	}
 }
