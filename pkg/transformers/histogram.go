@@ -250,7 +250,7 @@ func (tr *TransformerHistogram) ingestNonAuto(
 	inrec := inrecAndContext.Record
 	for _, valueFieldName := range tr.valueFieldNames {
 		stringValue := inrec.Get(valueFieldName)
-		if stringValue != nil {
+		if stringValue != nil && !stringValue.IsVoid() { // empty values are skipped
 			floatValue, ok := stringValue.GetNumericToFloatValue()
 			if !ok {
 				return cli.VerbErrorf(verbNameHistogram,
@@ -350,7 +350,7 @@ func (tr *TransformerHistogram) ingestAuto(
 	inrec := inrecAndContext.Record
 	for _, valueFieldName := range tr.valueFieldNames {
 		mvalue := inrec.Get(valueFieldName)
-		if mvalue != nil {
+		if mvalue != nil && !mvalue.IsVoid() { // empty values are skipped
 			value := mvalue.GetNumericToFloatValueOrDie()
 			tr.vectorsByFieldName[valueFieldName] = append(tr.vectorsByFieldName[valueFieldName], value)
 		}
