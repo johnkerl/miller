@@ -253,12 +253,14 @@ For example, even with Russian locale settings, the names are English. Use numer
 <b>LANG=ru_RU.UTF-8 LC_TIME=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 mlr -n put 'begin {</b>
 <b>  print strftime(0, "%A, %d %B %Y, %H:%M");</b>
 <b>  print strptime("01 January 1970", "%d %B %Y");</b>
+<b>  print strptime("04September2024", "%d%B%Y");</b>
 <b>  print strftime(0, "%Y-%m-%d");</b>
 <b>}'</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
 Thursday, 01 January 1970, 00:00
 0
+1725408000
 1970-01-01
 </pre>
 

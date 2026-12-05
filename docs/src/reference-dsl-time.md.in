@@ -185,6 +185,7 @@ GENMD-RUN-COMMAND
 LANG=ru_RU.UTF-8 LC_TIME=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 mlr -n put 'begin {
   print strftime(0, "%A, %d %B %Y, %H:%M");
   print strptime("01 January 1970", "%d %B %Y");
+  print strptime("04September2024", "%d%B%Y");
   print strftime(0, "%Y-%m-%d");
 }'
 GENMD-EOF
