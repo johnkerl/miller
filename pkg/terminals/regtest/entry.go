@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/johnkerl/miller/v6/pkg/lib"
 )
 
 const defaultPath = "./test/cases"
@@ -95,6 +97,18 @@ func RegTestMain(args []string) int {
 			return 1
 		}
 	}
+
+	// Each case's cmd file is run through the shell (bash -c or cmd /c), and
+	// outputs are compared using an external diff, so regtest is a shell-out
+	// like system/exec, piped redirects and --prepipe. Under --no-shell /
+	// MLR_NO_SHELL it would otherwise let a command line run arbitrary
+	// commands, e.g. by writing a file named cmd with a DSL print redirect and
+	// then pointing regtest at it.
+	if !lib.ShellOutEnabled() {
+		fmt.Fprintf(os.Stderr, "mlr %s: disabled by --no-shell / MLR_NO_SHELL\n", verbName)
+		return 1
+	}
+
 	casePaths := args[argi:]
 	if len(casePaths) == 0 {
 		casePaths = []string{defaultPath}
