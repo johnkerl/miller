@@ -813,6 +813,10 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        --pass-color             Specify the color (see `--list-color-codes` and
                                 `--list-color-names`) for passing cases in `mlr
                                 regtest`.
+       --pass-terminal-escapes  Leave ESC/BEL and other C0 controls in record
+                                keys/values intact when writing to a TTY. By default
+                                Miller caret-escapes them (like `cat -v`) so
+                                untrusted field data cannot drive the terminal.
        --value-color            Specify the color (see `--list-color-codes` and
                                 `--list-color-names`) for record values.
 
@@ -4236,5 +4240,5 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-12-02                         4mMILLER24m(1)
+                                  2026-12-06                         4mMILLER24m(1)
 </pre>
