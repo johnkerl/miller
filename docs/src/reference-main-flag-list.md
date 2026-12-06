@@ -409,6 +409,7 @@ those can be joined with a "-", like "red-bold", "bold-170", "bold-underline", e
 * `--list-color-names`: Show the names for the available color codes, such as `orchid` for example.
 * `--no-color or -M`: Instructs Miller to not colorize any output.
 * `--pass-color`: Specify the color (see `--list-color-codes` and `--list-color-names`) for passing cases in `mlr regtest`.
+* `--pass-terminal-escapes`: Leave ESC/BEL and other C0 controls in record keys/values intact when writing to a TTY. By default Miller caret-escapes them (like `cat -v`) so untrusted field data cannot drive the terminal.
 * `--value-color`: Specify the color (see `--list-color-codes` and `--list-color-names`) for record values.
 
 ## PPRINT-only flags
