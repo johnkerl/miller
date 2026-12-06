@@ -235,8 +235,29 @@ func strptime_tz(
 		// is "Y:". sil is the length of the ":" part.
 		sil := len(partBetweenPercentSigns) - 1
 		interveningLen := sil
+		dotOptional := strings.HasSuffix(partBetweenPercentSigns, ".") && partsIndex+1 < nparts &&
+			strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
 		// Now sil becomes the offset of this part within the strptime-style input.
-		if sil > 0 {
+		if formatCode == 'A' || formatCode == 'B' {
+			remaining := strptimeInput[inputIdx:]
+			if formatCode == 'A' {
+				sil = fullNameLen(remaining, time.Sunday, time.Saturday)
+			} else {
+				sil = fullNameLen(remaining, time.January, time.December)
+			}
+			if sil != -1 {
+				literal := partBetweenPercentSigns[1:]
+				if dotOptional && !strings.HasPrefix(remaining[sil:], literal) {
+					// Skip the absent .%f and match the literals on either side of it.
+					partsIndex++
+					literal = strings.TrimSuffix(literal, ".") + partsBetweenPercentSigns[partsIndex][1:]
+					interveningLen = len(literal)
+				}
+				if !strings.HasPrefix(remaining[sil:], literal) {
+					sil = -1
+				}
+			}
+		} else if sil > 0 {
 			if formatCode == 'e' || formatCode == 'k' || formatCode == 'l' {
 				// The leading pad can look like the separator in "%e %T" or "%l %p".
 				// Consume the number before checking the trailing literal.
@@ -247,15 +268,6 @@ func strptime_tz(
 			} else {
 				// Optional ".%f" (mixed modes): when format has ".%f" and next format code is 'f',
 				// the literal "." may be absent (e.g. "2022-04-03 17:38:20 UTC" vs "2022-04-03 17:38:20.123 UTC").
-				dotOptional := false
-				if partsIndex+1 < nparts {
-					nextPart := partsBetweenPercentSigns[partsIndex+1]
-					if len(partBetweenPercentSigns) > 0 &&
-						partBetweenPercentSigns[len(partBetweenPercentSigns)-1] == '.' &&
-						len(nextPart) > 0 && nextPart[0] == 'f' {
-						dotOptional = true
-					}
-				}
 				if dotOptional {
 					dotSearch := partBetweenPercentSigns[1:]
 					sil = strings.Index(strptimeInput[inputIdx:], dotSearch)
@@ -414,6 +426,20 @@ func strptime_tz(
 		// Parse in UTC so strptime (without _local) is deterministic and matches docs.
 		return time.ParseInLocation(goLibTemplate, goLibInput, time.UTC)
 	}
+}
+
+// fullNameLen returns the length of the matching English weekday or month name, or -1.
+func fullNameLen[T interface {
+	time.Month | time.Weekday
+	String() string
+}](s string, first, last T) int {
+	for value := first; value <= last; value++ {
+		name := value.String()
+		if len(s) >= len(name) && strings.EqualFold(s[:len(name)], name) {
+			return len(name)
+		}
+	}
+	return -1
 }
 
 // zeroPadLeft pads s with leading zeros to length n. If s is already >= n chars or

@@ -1,0 +1,71 @@
+# Miller
+
+> Miller (`mlr`) is like awk, sed, cut, join, and sort for name-indexed data such as CSV, TSV, JSON, JSON Lines, and positionally-indexed text. It is a single zero-dependency binary, it streams (most verbs hold one record in memory at a time, so files larger than RAM are fine), and it handles heterogeneous records whose fields differ from one record to the next.
+
+Base URL: https://miller.readthedocs.io/en/latest/
+
+## Key facts for writing correct mlr commands
+
+- Command shape: `mlr {main flags} {verb} {verb flags} then {verb} {verb flags} ... {zero or more file names}`. Main flags such as I/O formats go before the first verb. With no file names, Miller reads standard input.
+- Formats: `--icsv --ojson` sets input and output separately; `--csv`, `--tsv`, `--json`, `--ojsonl` and so on set both or one. Keystroke-savers: `--c2j` (CSV to JSON), `--c2p` (CSV to aligned pretty-print), `--icsv --ojsonl`, etc. With no format flags the default is DKVP (`a=1,b=2`).
+- Verbs chain with `then` inside one `mlr` invocation, rather than piping `mlr` into `mlr`: `mlr --icsv --opprint sort -nr quantity then head -n 3 example.csv`.
+- `put` modifies or adds fields with the DSL; `filter` keeps records where a boolean expression is true: `mlr --icsv --ocsv filter '$color == "red" && $quantity > 50' example.csv`.
+- DSL field references are `$name`; names with spaces or punctuation use braces: `${field name}`. `$*` is the whole record as a map.
+- Field values are type-inferred from data: `1` is an int, `1.5` a float, other text a string. `/` gives an int when the result is exact and a float otherwise; `//` is floor division; `.` is string concatenation.
+- A reference to a field the record doesn't have is "absent", not an error; absent rules let `$y = $nosuch . "a"` give `"a"`. Absent is different from empty string. See "Null/empty/absent data".
+- Nested JSON is auto-flattened with `.` (e.g. `usage.input_tokens`) when the output format is not JSON. When the output is JSON and the input is not, keys like `a.b` are auto-unflattened back into nested maps.
+- `-n` runs with no input (useful for `mlr -n put 'end { ... }'`). `-I` edits files in place.
+- Built-in help is exact and versioned: `mlr help topics`, `mlr help list-verbs`, `mlr help list-functions`, `mlr {verb} --help`, `mlr help function {name}`, `mlr help keyword {name}`.
+- Miller ships an agent skill (`mlr skill install {dir}`) and an MCP server (`mlr mcp`) in the same binary.
+
+## Getting started
+
+- [Miller in 10 minutes](10min/): Guided tour with CSV examples.
+- [Miller and AI](ai/): Setting up the Miller agent skill or MCP server.
+- [Keystroke-savers](keystroke-savers/): Short format flags such as `--c2j` and `--c2p`.
+- [Intro to Miller's programming language](miller-programming-language/): `put` and `filter` basics.
+- [Installing Miller](installing-miller/): Package managers and prebuilt binaries.
+
+## Main reference
+
+- [Miller command structure](reference-main-overview/): Main flags, verbs, and file arguments.
+- [Then-chaining](reference-main-then-chaining/): Composing verbs in one invocation.
+- [List of command-line flags](reference-main-flag-list/): Every main flag, by section.
+- [List of verbs](reference-verbs/): Every verb with its usage text and examples.
+- [File formats](file-formats/): CSV, TSV, JSON, JSON Lines, DKVP, NIDX, XTAB, PPRINT, markdown, and more.
+- [Flatten/unflatten](flatten-unflatten/): Converting between nested JSON and tabular formats.
+- [Record-heterogeneity](record-heterogeneity/): Records with differing fields.
+- [Streaming processing, and memory usage](streaming-and-memory/): Which verbs stream and which retain records.
+- [Sorting](sorting/): Sort verbs and DSL sort functions.
+- [Number formatting](reference-main-number-formatting/): `--ofmt`, `fmtnum`, and friends.
+- [Null/empty/absent data](reference-main-null-data/): Absent versus empty semantics.
+
+## DSL reference
+
+- [DSL overview](reference-dsl/): Structure of `put` and `filter` expressions.
+- [DSL variables](reference-dsl-variables/): Field names, out-of-stream variables, locals, and built-ins.
+- [DSL operators](reference-dsl-operators/): Operator list and precedence.
+- [DSL built-in functions](reference-dsl-builtin-functions/): Every function with usage text.
+- [DSL output statements](reference-dsl-output-statements/): `emit`, `tee`, `print`, `dump`.
+- [DSL datetime/timezone functions](reference-dsl-time/): Parsing and formatting timestamps.
+- [Differences from other programming languages](reference-dsl-differences/): Pitfalls for people coming from awk, Python, and others.
+
+## FAQs and examples
+
+- [Questions about then-chaining](questions-about-then-chaining/)
+- [Questions about joins](questions-about-joins/)
+- [Shapes of data](shapes-of-data/): Diagnosing header and format mismatches.
+- [Troubleshooting CSV and JSON input](troubleshooting-csv-and-json-input/)
+- [Operating on all fields](operating-on-all-fields/)
+- [Operating on all records](operating-on-all-records/)
+- [Log-processing examples](log-processing-examples/)
+- [SQL examples](sql-examples/)
+- [Statistics examples](statistics-examples/)
+- [Date/time examples](date-time-examples/)
+
+## Optional
+
+- [Unix-toolkit context](unix-toolkit-context/): How Miller relates to awk, cut, sort, and join.
+- [Why?](why/): Who Miller is for, and tradeoffs.
+- [Manual page](manpage/): The full `mlr` manual page as one page.
+- [Glossary](glossary/)

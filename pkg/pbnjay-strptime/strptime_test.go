@@ -215,6 +215,18 @@ var testData = []testDataType{
 		true,
 		1710374400,
 	},
+	// Full names can be followed by another field or by a literal that occurs in the name itself.
+	{"1970-September", "%Y-%B", true, 243 * 86400},
+	{"1970-01-07 WEDNESDAY", "%F %A", true, 6 * 86400},
+	{"1970-WednesdaySeptember02", "%Y-%A%B%d", true, 244 * 86400},
+	{"1970-May02", "%Y-%B%d", true, 121 * 86400},
+	{"1970-Septemberber02", "%Y-%Bber%d", true, 244 * 86400},
+	{"1970-Sept", "%Y-%B", false, 0},
+	{"1970-WednesdayX", "%Y-%A", false, 0},
+	{"1970-January", "%Y-%B.%f", true, 0},
+	{"Wednesday 1970", "%A.%f %Y", true, 0},
+	{"Januarytag 1970", "%Btag.%f %Y", true, 0},
+	{"JanuaryBAD 1970", "%Btag.%f %Y", false, 0},
 	// Space-padded and unpadded hours, including adjacent fields and range limits.
 	{"1970-01-01  7 05", "%F %k %M", true, 7*3600 + 5*60},
 	{"1970-01-01  705PM", "%F %l%M%p", true, 19*3600 + 5*60},
