@@ -20,8 +20,10 @@ Miller has record separator `RS` and field separator `FS`, just as `awk` does. (
 
 **CSV (comma-separated values):** Miller's `--csv` flag supports [RFC-4180 CSV](https://tools.ietf.org/html/rfc4180).
 
-* This includes CRLF line terminators by default, regardless of platform.
+* Both LF and CRLF line terminators are accepted on input. Output uses LF by default. Use `--ors crlf` for RFC-4180-style CRLF output on any platform (see [Separators](reference-main-separators.md)).
 * Any cell containing a comma or a carriage return within it must be double-quoted.
+
+For a concrete round-trip check, download the [three-record CSV with a multiline note](https://spreadsheettoapp.ai/compare/sheetforge-vs-spreadsheet-to-app#csv-round-trip), which includes CRLF inside a quoted field as well as between records. On Miller 6.24.0, `mlr --csv cat csv-notes-multiline.csv` normalizes those CRLFs to LF, whereas `mlr --csv --ors crlf cat csv-notes-multiline.csv` produces byte-identical output for this particular fixture. Compare files with `cmp` when exact bytes matter: CSV parsing and writing in general do not guarantee a byte-for-byte round trip.
 
 **TSV (tab-separated values):** Miller's `--tsv` supports [IANA TSV](https://www.iana.org/assignments/media-types/text/tab-separated-values).
 
