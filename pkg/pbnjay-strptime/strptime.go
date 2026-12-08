@@ -112,6 +112,9 @@ func Check(format string) error {
 		if c == '%' {
 			continue
 		}
+		if isWhitespaceDirective(c) {
+			continue
+		}
 		if _, found := formatMap[c]; !found {
 			return ErrFormatUnsupported
 		}
@@ -212,6 +215,24 @@ func strptime_tz(
 
 		// Since we split on '%', this is the format code
 		formatCode := int(partBetweenPercentSigns[0])
+
+		// POSIX %n and %t both match zero or more whitespace bytes. Consume
+		// them here because Go's time layouts have no equivalent for them.
+		if isWhitespaceDirective(formatCode) {
+			remaining := strptimeInput[inputIdx:]
+			literal := partBetweenPercentSigns[1:]
+			spaceEnd := len(remaining) - len(strings.TrimLeft(remaining, " \t\n\v\f\r"))
+			// Leave room for any whitespace that belongs to the literal.
+			for spaceEnd > 0 && !strings.HasPrefix(remaining[spaceEnd:], literal) {
+				spaceEnd--
+			}
+			if !strings.HasPrefix(remaining[spaceEnd:], literal) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			inputIdx += spaceEnd + len(literal)
+			partsIndex++
+			continue
+		}
 
 		// Check if the format code is supported, and map the strptime-style format code to the
 		// Go-library (time.Parse) template component, e.g. 'Y' -> "2006".
@@ -426,6 +447,10 @@ func strptime_tz(
 		// Parse in UTC so strptime (without _local) is deterministic and matches docs.
 		return time.ParseInLocation(goLibTemplate, goLibInput, time.UTC)
 	}
+}
+
+func isWhitespaceDirective(code int) bool {
+	return code == 'n' || code == 't'
 }
 
 // fullNameLen returns the length of the matching English weekday or month name, or -1.

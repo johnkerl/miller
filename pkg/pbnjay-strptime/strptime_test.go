@@ -17,6 +17,30 @@ type testDataType struct {
 
 var testData = []testDataType{
 	{
+		"1970-01-01\n00:00:00\t+0000",
+		"%F%n%T%t%z",
+		true,
+		0,
+	},
+	{
+		"1970-01-01 \r\n\t00:00:00Z",
+		"%F%t%TZ",
+		true,
+		0,
+	},
+	{
+		"1970-01-01T00:00:00Z",
+		"%F%nT%TZ",
+		true,
+		0,
+	},
+	{
+		"1970-01-01xT00:00:00Z",
+		"%F%tT%TZ",
+		false,
+		0,
+	},
+	{
 		"1970-01-01T00:00:00Z",
 		"%Y-%m-%dT%H:%M:%SZ",
 		true,
