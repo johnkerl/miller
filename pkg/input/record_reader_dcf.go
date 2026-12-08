@@ -33,6 +33,7 @@ var dcfListFieldNames = map[string]bool{
 type RecordReaderDCF struct {
 	readerOptions   *cli.TReaderOptions
 	recordsPerBatch int64
+	errorTracker    *inputErrorTracker
 }
 
 func NewRecordReaderDCF(
@@ -52,6 +53,7 @@ func (reader *RecordReaderDCF) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil {
 		if len(filenames) == 0 {
 			handle, err := lib.OpenStdin(
@@ -60,7 +62,7 @@ func (reader *RecordReaderDCF) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -73,14 +75,20 @@ func (reader *RecordReaderDCF) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -92,12 +100,15 @@ func (reader *RecordReaderDCF) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
 	pr, err := control.NewParagraphReader(handle, nil)
 	if err != nil {
-		errorChannel <- err
+		reader.errorTracker.report(err, errorChannel)
 		return
 	}
 
@@ -119,7 +130,7 @@ func (reader *RecordReaderDCF) processHandle(
 			if err == io.EOF {
 				break
 			}
-			errorChannel <- err
+			reader.errorTracker.report(err, errorChannel)
 			return
 		}
 		if para == nil {

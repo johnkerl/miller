@@ -34,6 +34,7 @@ type RecordReaderTSV struct {
 
 	inputLineNumber int64
 	headerStrings   []string
+	errorTracker    *inputErrorTracker
 }
 
 func NewRecordReaderTSV(
@@ -66,6 +67,7 @@ func (reader *RecordReaderTSV) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -74,7 +76,7 @@ func (reader *RecordReaderTSV) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(
 					handle,
@@ -94,7 +96,9 @@ func (reader *RecordReaderTSV) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					done := reader.processHandle(
 						handle,
@@ -105,13 +109,14 @@ func (reader *RecordReaderTSV) Read(
 						downstreamDoneChannel,
 					)
 					_ = handle.Close()
-					if done {
+					if done || reader.errorTracker.shouldStop() {
 						break
 					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -126,6 +131,9 @@ func (reader *RecordReaderTSV) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) bool {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
@@ -133,9 +141,10 @@ func (reader *RecordReaderTSV) processHandle(
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, readAheadBatches)
+	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
 	go func() {
-		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch)
 	}()
 
 	for {
@@ -147,6 +156,7 @@ func (reader *RecordReaderTSV) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
 	return <-scannerDone
 }
 
@@ -207,8 +217,10 @@ func getRecordBatchExplicitTSVHeader(
 					"TSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			record := arena.NewRecord()
@@ -239,8 +251,9 @@ func getRecordBatchExplicitTSVHeader(
 					for i = nd; i < nh; i++ {
 						_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 						if err != nil {
-							errorChannel <- err
-							return
+							if reader.errorTracker.report(err, errorChannel) {
+								return recordsAndContexts, true
+							}
 						}
 					}
 				}
@@ -318,8 +331,10 @@ func getRecordBatchImplicitTSVHeader(
 					"TSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 		}
 
@@ -351,8 +366,9 @@ func getRecordBatchImplicitTSVHeader(
 				for i = nd; i < nh; i++ {
 					_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 					if err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}

@@ -11,7 +11,15 @@ import (
 
 const verbNameCheck = "check"
 
-var checkOptions = []OptionSpec{}
+var checkOptions = []OptionSpec{
+	{
+		Flag: "-n",
+		Arg:  "{n}",
+		Type: "int",
+		Desc: "Maximum number of input parse errors to report before stopping. " +
+			"Default 1 (stop on first error). Use 0 to report all errors.",
+	},
+}
 
 var CheckSetup = TransformerSetup{
 	Verb:         verbNameCheck,
@@ -38,13 +46,17 @@ func transformerCheckParseCLI(
 	pargi *int,
 	argc int,
 	args []string,
-	_ *cli.TOptions,
+	options *cli.TOptions,
 	doConstruct bool, // false for first pass of CLI-parse, true for second pass
 ) (RecordTransformer, error) {
 
 	// Skip the verb name from the current spot in the mlr command line
 	argi := *pargi
+	verb := args[argi]
 	argi++
+
+	maxErrors := int64(1)
+	haveMaxErrors := false
 
 	for argi < argc /* variable increment: 1 or 2 depending on flag */ {
 		opt := args[argi]
@@ -54,13 +66,39 @@ func transformerCheckParseCLI(
 		if args[argi] == "--" {
 			break // All transformers must do this so main-flags can follow verb-flags
 		}
+		argi++
 
-		if opt == "-h" || opt == "--help" {
+		switch opt {
+		case "-h", "--help":
 			transformerCheckUsage(os.Stdout)
 			return nil, cli.ErrHelpRequested
 
-		} else {
+		case "-n":
+			if err := cli.VerbCheckArgCount(verb, opt, args, argi, argc, 1); err != nil {
+				return nil, err
+			}
+			n, err := cli.VerbGetIntArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			if n < 0 {
+				return nil, cli.VerbErrorf(verbNameCheck, "-n argument must be non-negative; got %d", n)
+			}
+			maxErrors = n
+			haveMaxErrors = true
+
+		default:
 			return nil, cli.VerbErrorf(verbNameCheck, "option \"%s\" not recognized", opt)
+		}
+	}
+
+	if haveMaxErrors && options != nil {
+		if maxErrors == 0 {
+			options.ReaderOptions.MaxInputErrors = -1
+		} else if maxErrors == 1 {
+			options.ReaderOptions.MaxInputErrors = 0
+		} else {
+			options.ReaderOptions.MaxInputErrors = maxErrors
 		}
 	}
 

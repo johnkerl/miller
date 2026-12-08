@@ -20,6 +20,7 @@ type RecordReaderDKVPX struct {
 	recordsPerBatch int64
 	ifs             rune // The dkvpx reader requires single-character IFS
 	ips             rune // The dkvpx reader requires single-character IPS
+	errorTracker    *inputErrorTracker
 }
 
 func NewRecordReaderDKVPX(
@@ -52,6 +53,7 @@ func (reader *RecordReaderDKVPX) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil {
 		if len(filenames) == 0 {
 			handle, err := lib.OpenStdin(
@@ -60,7 +62,7 @@ func (reader *RecordReaderDKVPX) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -73,14 +75,20 @@ func (reader *RecordReaderDKVPX) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -92,6 +100,9 @@ func (reader *RecordReaderDKVPX) processHandle(
 	errorChannel chan<- error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -104,7 +115,13 @@ func (reader *RecordReaderDKVPX) processHandle(
 	}
 
 	dkvpxRecordsChannel := make(chan []*lib.OrderedMap[string], recordsPerBatch)
-	go channelizedDKVPXRecordScanner(dkvpxReader, dkvpxRecordsChannel, downstreamDoneChannel, errorChannel, recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan struct{})
+	go func() {
+		defer close(scannerDone)
+		channelizedDKVPXRecordScanner(dkvpxReader, dkvpxRecordsChannel, downstreamDoneChannel, scannerStop,
+			errorChannel, reader.errorTracker, recordsPerBatch)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(dkvpxRecordsChannel, errorChannel, context)
@@ -115,13 +132,17 @@ func (reader *RecordReaderDKVPX) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 func channelizedDKVPXRecordScanner(
 	dkvpxReader *dkvpx.Reader,
 	dkvpxRecordsChannel chan<- []*lib.OrderedMap[string],
 	downstreamDoneChannel <-chan bool,
+	stopScanner <-chan struct{},
 	errorChannel chan<- error,
+	errorTracker *inputErrorTracker,
 	recordsPerBatch int64,
 ) {
 	i := int64(0)
@@ -130,6 +151,13 @@ func channelizedDKVPXRecordScanner(
 	dkvpxRecords := make([]*lib.OrderedMap[string], 0, recordsPerBatch)
 
 	for {
+		select {
+		case <-stopScanner:
+			close(dkvpxRecordsChannel)
+			return
+		default:
+		}
+
 		i++
 
 		dkvpxRecord, err := dkvpxReader.Read()
@@ -137,7 +165,7 @@ func channelizedDKVPXRecordScanner(
 			break
 		}
 		if err != nil {
-			errorChannel <- err
+			errorTracker.report(err, errorChannel)
 			break
 		}
 
@@ -147,14 +175,20 @@ func channelizedDKVPXRecordScanner(
 			select {
 			case <-downstreamDoneChannel:
 				done = true
-				break
+			case <-stopScanner:
+				close(dkvpxRecordsChannel)
+				return
 			default:
-				break
 			}
 			if done {
 				break
 			}
-			dkvpxRecordsChannel <- dkvpxRecords
+			select {
+			case dkvpxRecordsChannel <- dkvpxRecords:
+			case <-stopScanner:
+				close(dkvpxRecordsChannel)
+				return
+			}
 			dkvpxRecords = make([]*lib.OrderedMap[string], 0, recordsPerBatch)
 		}
 
@@ -162,7 +196,12 @@ func channelizedDKVPXRecordScanner(
 			break
 		}
 	}
-	dkvpxRecordsChannel <- dkvpxRecords
+	select {
+	case dkvpxRecordsChannel <- dkvpxRecords:
+	case <-stopScanner:
+		close(dkvpxRecordsChannel)
+		return
+	}
 	close(dkvpxRecordsChannel)
 }
 

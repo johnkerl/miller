@@ -17,6 +17,7 @@ type RecordReaderJSON struct {
 	readerOptions   *cli.TReaderOptions
 	recordsPerBatch int64 // distinct from readerOptions.RecordsPerBatch for join/repl
 	sawBrackets     bool
+	errorTracker    *inputErrorTracker
 }
 
 func NewRecordReaderJSON(
@@ -36,6 +37,7 @@ func (reader *RecordReaderJSON) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -44,7 +46,7 @@ func (reader *RecordReaderJSON) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -57,15 +59,21 @@ func (reader *RecordReaderJSON) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
 	context.JSONHadBrackets = reader.sawBrackets
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -77,6 +85,9 @@ func (reader *RecordReaderJSON) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	// TODO: comment
 	recordsPerBatch := reader.recordsPerBatch
@@ -113,8 +124,8 @@ func (reader *RecordReaderJSON) processHandle(
 			break
 		}
 		if err != nil {
-			errorChannel <- err
-			return
+			reader.errorTracker.report(err, errorChannel)
+			break
 		}
 
 		// Find out what we got.
@@ -150,16 +161,22 @@ func (reader *RecordReaderJSON) processHandle(
 			for _, mlrval := range records {
 				if !mlrval.IsMap() {
 					// TODO: more context
-					errorChannel <- fmt.Errorf(
+					err := fmt.Errorf(
 						"valid but unmillerable JSON. Expected map (JSON object); got %s",
 						mlrval.GetTypeName(),
 					)
-					return
+					if reader.errorTracker.report(err, errorChannel) {
+						return
+					}
+					continue
 				}
 				record := mlrval.GetMap()
 				if record == nil {
-					errorChannel <- fmt.Errorf("internal coding error detected in JSON record-reader")
-					return
+					err := fmt.Errorf("internal coding error detected in JSON record-reader")
+					if reader.errorTracker.report(err, errorChannel) {
+						return
+					}
+					continue
 				}
 				context.UpdateForInputRecord()
 				recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
@@ -171,11 +188,14 @@ func (reader *RecordReaderJSON) processHandle(
 			}
 
 		} else {
-			errorChannel <- fmt.Errorf(
+			err := fmt.Errorf(
 				"valid but unmillerable JSON. Expected map (JSON object); got %s",
 				mlrval.GetTypeName(),
 			)
-			return
+			if reader.errorTracker.report(err, errorChannel) {
+				return
+			}
+			continue
 		}
 	}
 

@@ -24,7 +24,8 @@ type RecordReaderDKVPNIDX struct {
 	fieldSplitter   iFieldSplitter
 	pairSplitter    iPairSplitter
 	// recordArena batch-allocates field entries/values; reset per getRecordBatch.
-	recordArena *mlrval.RecordArena
+	recordArena  *mlrval.RecordArena
+	errorTracker *inputErrorTracker
 }
 
 func NewRecordReaderDKVP(
@@ -62,6 +63,7 @@ func (reader *RecordReaderDKVPNIDX) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -70,7 +72,7 @@ func (reader *RecordReaderDKVPNIDX) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -83,14 +85,20 @@ func (reader *RecordReaderDKVPNIDX) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -102,12 +110,19 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 	errorChannel chan<- error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
 	lineReader := NewLineReader(handle, reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
-	go channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(linesChannel, errorChannel, context)
@@ -118,6 +133,8 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
@@ -158,8 +175,10 @@ func (reader *RecordReaderDKVPNIDX) getRecordBatch(
 
 		record, err := reader.lineSplitter(reader, line)
 		if err != nil {
-			errorChannel <- err
-			return
+			if reader.errorTracker.report(err, errorChannel) {
+				return recordsAndContexts, true
+			}
+			continue
 		}
 		context.UpdateForInputRecord()
 		recordAndContext := types.NewRecordAndContext(record, context)

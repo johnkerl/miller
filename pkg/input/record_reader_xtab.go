@@ -22,7 +22,8 @@ type RecordReaderXTAB struct {
 	recordsPerBatch int64 // distinct from readerOptions.RecordsPerBatch for join/repl
 	pairSplitter    iXTABPairSplitter
 	// recordArena batch-allocates field entries/values; reset per getRecordBatch.
-	recordArena *mlrval.RecordArena
+	recordArena  *mlrval.RecordArena
+	errorTracker *inputErrorTracker
 
 	// Note: XTAB uses two consecutive IFS in place of an IRS; IRS is ignored
 }
@@ -64,6 +65,7 @@ func (reader *RecordReaderXTAB) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -72,7 +74,7 @@ func (reader *RecordReaderXTAB) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -85,14 +87,20 @@ func (reader *RecordReaderXTAB) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -104,6 +112,9 @@ func (reader *RecordReaderXTAB) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -111,8 +122,13 @@ func (reader *RecordReaderXTAB) processHandle(
 	lineReader := NewLineReader(handle, reader.readerOptions.IFS)
 
 	stanzasChannel := make(chan []*tStanza, recordsPerBatch)
-	go channelizedStanzaScanner(lineReader, reader.readerOptions, stanzasChannel, downstreamDoneChannel,
-		recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan struct{})
+	go func() {
+		defer close(scannerDone)
+		channelizedStanzaScanner(lineReader, reader.readerOptions, stanzasChannel, downstreamDoneChannel,
+			scannerStop, recordsPerBatch)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(stanzasChannel, context, errorChannel)
@@ -123,6 +139,8 @@ func (reader *RecordReaderXTAB) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 // Given input like
@@ -144,6 +162,7 @@ func channelizedStanzaScanner(
 	readerOptions *cli.TReaderOptions,
 	stanzasChannel chan<- []*tStanza, // list of list of string
 	downstreamDoneChannel <-chan bool, // for mlr head
+	stopScanner <-chan struct{},
 	recordsPerBatch int64,
 ) {
 	numStanzasSeen := int64(0)
@@ -154,6 +173,13 @@ func channelizedStanzaScanner(
 	stanza := newStanza()
 
 	for {
+		select {
+		case <-stopScanner:
+			close(stanzasChannel)
+			return
+		default:
+		}
+
 		line, err := lineReader.Read()
 		if err != nil {
 			if lib.IsEOF(err) {
@@ -205,14 +231,20 @@ func channelizedStanzaScanner(
 			select {
 			case <-downstreamDoneChannel:
 				done = true
-				break
+			case <-stopScanner:
+				close(stanzasChannel)
+				return
 			default:
-				break
 			}
 			if done {
 				break
 			}
-			stanzasChannel <- stanzas
+			select {
+			case stanzasChannel <- stanzas:
+			case <-stopScanner:
+				close(stanzasChannel)
+				return
+			}
 			stanzas = make([]*tStanza, 0, recordsPerBatch)
 		}
 
@@ -227,7 +259,12 @@ func channelizedStanzaScanner(
 		stanzas = append(stanzas, stanza)
 	}
 
-	stanzasChannel <- stanzas
+	select {
+	case stanzasChannel <- stanzas:
+	case <-stopScanner:
+		close(stanzasChannel)
+		return
+	}
 	close(stanzasChannel) // end-of-stream marker
 }
 
@@ -260,8 +297,10 @@ func (reader *RecordReaderXTAB) getRecordBatch(
 		if len(stanza.dataLines) > 0 {
 			record, err := reader.recordFromXTABLines(stanza.dataLines)
 			if err != nil {
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 			context.UpdateForInputRecord()
 			recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
