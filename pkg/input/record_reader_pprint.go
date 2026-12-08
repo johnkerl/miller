@@ -76,6 +76,7 @@ type RecordReaderPprintFixedSplit struct {
 
 	inputLineNumber int64
 	headerStrings   []string
+	errorTracker    *inputErrorTracker
 }
 
 func (reader *RecordReaderPprintFixedSplit) Read(
@@ -85,6 +86,7 @@ func (reader *RecordReaderPprintFixedSplit) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil {
 		if len(filenames) == 0 {
 			handle, err := lib.OpenStdin(
@@ -93,7 +95,7 @@ func (reader *RecordReaderPprintFixedSplit) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(
 					handle,
@@ -113,7 +115,9 @@ func (reader *RecordReaderPprintFixedSplit) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(
 						handle,
@@ -124,10 +128,14 @@ func (reader *RecordReaderPprintFixedSplit) Read(
 						downstreamDoneChannel,
 					)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -139,6 +147,9 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
@@ -146,7 +157,13 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(handle, reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
-	go channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecords(linesChannel, filename, context, errorChannel)
@@ -157,6 +174,8 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 func (reader *RecordReaderPprintFixedSplit) getRecords(
@@ -208,8 +227,8 @@ func (reader *RecordReaderPprintFixedSplit) getRecords(
 			var err error
 			reader.fieldSplitter, err = NewFixedWidthSplitter(reader.readerOptions.FixedWidthSpec, line)
 			if err != nil {
-				errorChannel <- err
-				return
+				reader.errorTracker.report(err, errorChannel)
+				return recordsAndContexts, true
 			}
 		}
 
@@ -237,8 +256,10 @@ func (reader *RecordReaderPprintFixedSplit) getRecords(
 					"fixed-width header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 		}
 
@@ -270,8 +291,9 @@ func (reader *RecordReaderPprintFixedSplit) getRecords(
 						dedupeFieldNames,
 					)
 					if err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}
@@ -298,6 +320,7 @@ type RecordReaderPprintBarredOrMarkdown struct {
 
 	inputLineNumber int64
 	headerStrings   []string
+	errorTracker    *inputErrorTracker
 }
 
 // recordBatchGetterPprint points to either an explicit-PPRINT-header or
@@ -320,6 +343,7 @@ func (reader *RecordReaderPprintBarredOrMarkdown) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -328,7 +352,7 @@ func (reader *RecordReaderPprintBarredOrMarkdown) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(
 					handle,
@@ -348,7 +372,9 @@ func (reader *RecordReaderPprintBarredOrMarkdown) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(
 						handle,
@@ -359,10 +385,14 @@ func (reader *RecordReaderPprintBarredOrMarkdown) Read(
 						downstreamDoneChannel,
 					)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -374,6 +404,9 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
@@ -381,7 +414,13 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(handle, reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
-	go channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.recordBatchGetter(reader, linesChannel, filename, context, errorChannel)
@@ -392,6 +431,8 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 func getRecordBatchExplicitPprintHeader(
@@ -476,8 +517,10 @@ func getRecordBatchExplicitPprintHeader(
 					"%s header/data length mismatch %d != %d at filename %s line %d",
 					reader.formatDisplayName, len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			record := arena.NewRecord()
@@ -510,8 +553,9 @@ func getRecordBatchExplicitPprintHeader(
 							dedupeFieldNames,
 						)
 						if err != nil {
-							errorChannel <- err
-							return
+							if reader.errorTracker.report(err, errorChannel) {
+								return recordsAndContexts, true
+							}
 						}
 					}
 				}
@@ -608,8 +652,10 @@ func getRecordBatchImplicitPprintHeader(
 					"%s header/data length mismatch %d != %d at filename %s line %d",
 					reader.formatDisplayName, len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 		}
 
@@ -643,8 +689,9 @@ func getRecordBatchImplicitPprintHeader(
 						dedupeFieldNames,
 					)
 					if err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}
