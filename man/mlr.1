@@ -2,12 +2,12 @@
 .\"     Title: mlr
 .\"    Author: [see the "AUTHOR" section]
 .\" Generator: ./mkman.rb
-.\"      Date: 2026-12-06
+.\"      Date: 2026-12-08
 .\"    Manual: \ \&
 .\"    Source: \ \&
 .\"  Language: English
 .\"
-.TH "MILLER" "1" "2026-12-06" "\ \&" "\ \&"
+.TH "MILLER" "1" "2026-12-08" "\ \&" "\ \&"
 .\" -----------------------------------------------------------------
 .\" * Portability definitions
 .\" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1354,6 +1354,8 @@ Current checks are:
 * Data are parseable
 * If any key is the empty string
 Options:
+-n {n}    Maximum number of input parse errors to report before stopping.
+          Default 1 (stop on first error). Use 0 to report all errors.
 -h|--help Show this message.
 .fi
 .if n \{\
