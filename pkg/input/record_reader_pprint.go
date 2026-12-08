@@ -160,7 +160,9 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
 	go func() {
-		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch)
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
 	}()
 
 	for {
@@ -415,7 +417,9 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
 	go func() {
-		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch)
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
 	}()
 
 	for {
@@ -549,8 +553,9 @@ func getRecordBatchExplicitPprintHeader(
 							dedupeFieldNames,
 						)
 						if err != nil {
-							errorChannel <- err
-							return
+							if reader.errorTracker.report(err, errorChannel) {
+								return recordsAndContexts, true
+							}
 						}
 					}
 				}

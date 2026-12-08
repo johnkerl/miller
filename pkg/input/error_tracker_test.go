@@ -266,6 +266,67 @@ func TestCSVMultiErrorOrderingAndEarlyStop(t *testing.T) {
 			t.Fatalf("expected errors from one.csv and two.csv, got %q", stderr)
 		}
 	})
+
+	t.Run("default mode reports earlier mismatch before later bare-quote", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "order_default.csv")
+		data := "a,b,c\n1,2\n" + strings.Repeat("1,2,3\n", 22) + "3\"4,5,6\n"
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, stderr, errs := runReaderWithCapturedStderr(t, "csv", 0, []string{path})
+		if stderr != "" {
+			t.Fatalf("expected empty stderr in default mode, got %q", stderr)
+		}
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "row 2") {
+			t.Fatalf("got errs=%v, want single error at row 2", errs)
+		}
+	})
+
+	t.Run("default mode multi-file bare-quote stops before second file", func(t *testing.T) {
+		dir := t.TempDir()
+		bad := filepath.Join(dir, "badq1.csv")
+		good := filepath.Join(dir, "good.csv")
+		if err := os.WriteFile(bad, []byte("a,b,c\n1\"2,3,4\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(good, []byte("a,b,c\n5,6,7\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		records, stderr, errs := runReaderWithCapturedStderr(t, "csv", 0, []string{bad, good})
+		if records != 0 {
+			t.Fatalf("expected 0 records from second file after bare-quote error, got %d", records)
+		}
+		if stderr != "" {
+			t.Fatalf("expected empty stderr in default mode, got %q", stderr)
+		}
+		if len(errs) != 1 || !strings.Contains(errs[0].Error(), "bare \"") {
+			t.Fatalf("got errs=%v, want single bare-quote error", errs)
+		}
+	})
+
+	t.Run("multi-file missing file and bad csv under limit", func(t *testing.T) {
+		dir := t.TempDir()
+		missing := filepath.Join(dir, "missing.csv")
+		bad := filepath.Join(dir, "bad.csv")
+		if err := os.WriteFile(bad, []byte("a,b\n1\n2\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		_, stderr, errs := runReaderWithCapturedStderr(t, "csv", 2, []string{missing, bad})
+		if len(errs) != 1 || !errors.Is(errs[0], cli.ErrErrorsPrinted) {
+			t.Fatalf("got errs=%v, want [ErrErrorsPrinted]", errs)
+		}
+		lines := strings.Split(strings.TrimSpace(stderr), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("got %d lines, want 2: %q", len(lines), stderr)
+		}
+		if !strings.Contains(lines[0], "missing.csv") || !strings.Contains(lines[1], "bad.csv") {
+			t.Fatalf("expected missing.csv then bad.csv in stderr, got %q", stderr)
+		}
+	})
 }
 
 func TestOtherReadersMultiErrorMode(t *testing.T) {

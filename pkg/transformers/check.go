@@ -93,11 +93,12 @@ func transformerCheckParseCLI(
 	}
 
 	if haveMaxErrors && options != nil {
-		if maxErrors == 0 {
+		switch maxErrors {
+		case 0:
 			options.ReaderOptions.MaxInputErrors = -1
-		} else if maxErrors == 1 {
+		case 1:
 			options.ReaderOptions.MaxInputErrors = 0
-		} else {
+		default:
 			options.ReaderOptions.MaxInputErrors = maxErrors
 		}
 	}

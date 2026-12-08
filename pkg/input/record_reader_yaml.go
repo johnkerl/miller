@@ -113,7 +113,8 @@ func (reader *RecordReaderYAML) processHandle(
 		if mlrval.IsMap() {
 			record := mlrval.GetMap()
 			if record == nil {
-				errorChannel <- fmt.Errorf("internal coding error in YAML record-reader")
+				err := fmt.Errorf("internal coding error in YAML record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 			context.UpdateForInputRecord()
@@ -125,7 +126,8 @@ func (reader *RecordReaderYAML) processHandle(
 		} else if mlrval.IsArray() {
 			records := mlrval.GetArray()
 			if records == nil {
-				errorChannel <- fmt.Errorf("internal coding error in YAML record-reader")
+				err := fmt.Errorf("internal coding error in YAML record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 			for _, mv := range records {

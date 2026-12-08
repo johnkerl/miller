@@ -137,7 +137,8 @@ func (reader *RecordReaderJSON) processHandle(
 			// TODO: make a helper method
 			record := mlrval.GetMap()
 			if record == nil {
-				errorChannel <- fmt.Errorf("internal coding error detected in JSON record-reader")
+				err := fmt.Errorf("internal coding error detected in JSON record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 			context.UpdateForInputRecord()
@@ -154,7 +155,8 @@ func (reader *RecordReaderJSON) processHandle(
 
 			records := mlrval.GetArray()
 			if records == nil {
-				errorChannel <- fmt.Errorf("internal coding error detected in JSON record-reader")
+				err := fmt.Errorf("internal coding error detected in JSON record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 

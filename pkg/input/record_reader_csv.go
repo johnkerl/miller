@@ -159,7 +159,7 @@ func (reader *RecordReaderCSV) processHandle(
 	go func() {
 		scannerDone <- channelizedCSVRecordScanner(
 			csvReader, csvRecordsChannel, downstreamDoneChannel, scannerStop,
-			errorChannel, multiErrorMode, recordsPerBatch,
+			multiErrorMode, recordsPerBatch,
 		)
 	}()
 
@@ -182,7 +182,6 @@ func channelizedCSVRecordScanner(
 	csvRecordsChannel chan<- csvRecordBatch,
 	downstreamDoneChannel <-chan bool, // for mlr head
 	stopScanner <-chan struct{},
-	errorChannel chan error,
 	multiErrorMode bool,
 	recordsPerBatch int64,
 ) bool {
@@ -208,12 +207,8 @@ func channelizedCSVRecordScanner(
 			break
 		}
 		if err != nil && csvRecord == nil {
-			if !multiErrorMode {
-				// See https://golang.org/pkg/encoding/csv.
-				// We handle field-count ourselves.
-				errorChannel <- err
-				break
-			}
+			// See https://golang.org/pkg/encoding/csv.
+			// We handle field-count ourselves.
 			var parseErr *csv.ParseError
 			isParseErr := errors.As(err, &parseErr)
 			batch.errs = append(batch.errs, csvScanError{
@@ -221,7 +216,7 @@ func channelizedCSVRecordScanner(
 				err:         err,
 				fatal:       !isParseErr,
 			})
-			if !isParseErr {
+			if !multiErrorMode || !isParseErr {
 				break
 			}
 		} else {

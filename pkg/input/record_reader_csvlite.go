@@ -162,7 +162,9 @@ func (reader *RecordReaderCSVLite) processHandle(
 	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
 	go func() {
-		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch)
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
 	}()
 
 	for {
