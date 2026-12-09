@@ -260,10 +260,12 @@ Available format strings for `strptime`:
 | `%l` |  Hour (12-hour clock, 1–12) as a space-padded decimal number. |
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
+| `%n` |  Zero or more whitespace characters (same as `%t`). |
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
 | `%x` |  Equivalent to `%m/%d/%y`. |
 | `%X` |  Equivalent to `%H:%M:%S`. |
