@@ -425,7 +425,7 @@ func init() {
 		return specificationHelper(b, t, "%07d", 100)
 	})
 	appender8 := strftime.AppendFunc(func(b []byte, t time.Time) []byte {
-		return specificationHelper(b, t, "%09d", 10)
+		return specificationHelper(b, t, "%08d", 10)
 	})
 	appender9 := strftime.AppendFunc(func(b []byte, t time.Time) []byte {
 		return specificationHelper(b, t, "%09d", 1)

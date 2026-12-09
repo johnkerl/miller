@@ -183,6 +183,31 @@ func TestBIF_strptime_still_unsupported_format_code(t *testing.T) {
 	assert.True(t, output.IsError())
 }
 
+// TestBIF_strfntime_fractional_seconds checks that "%1S" through "%9S" format
+// the seconds with exactly 1 through 9 decimal places.
+func TestBIF_strfntime_fractional_seconds(t *testing.T) {
+	nanos := mlrval.FromInt(1440768801123456789) // 2015-08-28T13:33:21.123456789Z
+	cases := []struct {
+		format string
+		want   string
+	}{
+		{"%S", "21"},
+		{"%1S", "21.1"},
+		{"%2S", "21.12"},
+		{"%3S", "21.123"},
+		{"%4S", "21.1234"},
+		{"%5S", "21.12345"},
+		{"%6S", "21.123456"},
+		{"%7S", "21.1234567"},
+		{"%8S", "21.12345678"},
+		{"%9S", "21.123456789"},
+	}
+	for _, c := range cases {
+		output := BIF_strfntime(nanos, mlrval.FromString(c.format))
+		assert.Equal(t, c.want, output.String(), "strfntime(%v, %q)", nanos, c.format)
+	}
+}
+
 // TestBIF_strptime_outside_nanosecond_range checks that dates too far from the
 // epoch for int64 nanoseconds (before 1678 or after 2262) still parse to the
 // right number of seconds.
