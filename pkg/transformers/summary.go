@@ -333,13 +333,20 @@ func (tr *TransformerSummary) ingest(
 			}
 		}
 
+		// Empty and JSON-null values are counted by null_count, but they
+		// shouldn't take part in min, max, or the percentiles.
+		isNull := pe.Value.IsVoid() || pe.Value.IsNull()
+
 		for _, info := range allSummarizerInfos {
 			if info.stype == stAccumulator && tr.summarizerNames[info.name] {
+				if isNull && (info.name == "min" || info.name == "max") {
+					continue
+				}
 				fieldSummary.accumulators[info.name].Ingest(pe.Value)
 			}
 		}
 
-		if tr.hasAnyPercentiles {
+		if tr.hasAnyPercentiles && !isNull {
 			fieldSummary.percentileKeeper.Ingest(pe.Value)
 		}
 	}
