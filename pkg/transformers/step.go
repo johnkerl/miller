@@ -447,12 +447,51 @@ func (tr *TransformerStep) handleRecord(
 	// E.g. if x=3.4 and y=5.6 then this is [3.4, 5.6]
 	valueFieldValues, _ := inrec.ReferenceSelectedValues(tr.valueFieldNames)
 
+	// The steppers write to the record at the window center. With forward-looking steppers such
+	// as shift_lead, that is an earlier record than the current one, so it is the center record,
+	// not the current one, whose fields decide what gets stepped. It is nil until the window fills.
+	var centerFieldValues []*mlrval.Mlrval
+	if icenter := windowKeeper.Get(0); icenter != nil {
+		centerrec := icenter.(*types.RecordAndContext).Record
+		centerFieldValues, _ = centerrec.ReferenceSelectedValues(tr.valueFieldNames)
+	}
+
 	// For x=3.4 and y=5.6:
 	for i, valueFieldName := range tr.valueFieldNames {
-		valueFieldValue := valueFieldValues[i]
-		if valueFieldValue == nil { // not present in the current record
+		accFieldToAccState := groupToAccField[valueFieldName]
+
+		// Allocate steppers for fields present in the current record, so that they exist by the
+		// time this record is at the window center, which may be only at end of stream.
+		if valueFieldValues[i] != nil {
+			if accFieldToAccState == nil {
+				accFieldToAccState = make(map[string]tStepper)
+				groupToAccField[valueFieldName] = accFieldToAccState
+			}
+			for _, stepperInput := range tr.stepperInputs {
+				if _, present := accFieldToAccState[stepperInput.name]; !present {
+					stepper, err := allocateStepper(
+						stepperInput,
+						valueFieldName,
+						tr.stringAlphas,
+						tr.ewmaSuffixes,
+					)
+					if err != nil {
+						return err
+					}
+					if stepper == nil {
+						return cli.VerbErrorf(verbNameStep, "stepper allocation failed")
+					}
+					accFieldToAccState[stepperInput.name] = stepper
+				}
+			}
+		}
+
+		if centerFieldValues == nil {
+			continue
+		}
+
+		if centerFieldValues[i] == nil { // not present in the center record
 			// Notify any steppers that cache prev values so they don't carry stale state.
-			accFieldToAccState := groupToAccField[valueFieldName]
 			if accFieldToAccState != nil {
 				for _, stepperInput := range tr.stepperInputs {
 					if stepper, present := accFieldToAccState[stepperInput.name]; present {
@@ -465,33 +504,9 @@ func (tr *TransformerStep) handleRecord(
 			continue
 		}
 
-		accFieldToAccState := groupToAccField[valueFieldName]
-		if accFieldToAccState == nil {
-			accFieldToAccState = make(map[string]tStepper)
-			groupToAccField[valueFieldName] = accFieldToAccState
-		}
-
 		// for "delta", "rsum":
 		for _, stepperInput := range tr.stepperInputs {
-			stepper, present := accFieldToAccState[stepperInput.name]
-			if !present {
-				var err error
-				stepper, err = allocateStepper(
-					stepperInput,
-					valueFieldName,
-					tr.stringAlphas,
-					tr.ewmaSuffixes,
-				)
-				if err != nil {
-					return err
-				}
-				if stepper == nil {
-					return cli.VerbErrorf(verbNameStep, "stepper allocation failed")
-				}
-				accFieldToAccState[stepperInput.name] = stepper
-			}
-
-			stepper.process(windowKeeper)
+			accFieldToAccState[stepperInput.name].process(windowKeeper)
 		}
 	}
 
