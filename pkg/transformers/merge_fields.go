@@ -8,6 +8,7 @@ import (
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
 	"github.com/johnkerl/miller/v6/pkg/lib"
+	"github.com/johnkerl/miller/v6/pkg/mlrval"
 	"github.com/johnkerl/miller/v6/pkg/transformers/utils"
 	"github.com/johnkerl/miller/v6/pkg/types"
 )
@@ -322,6 +323,18 @@ func (tr *TransformerMergeFields) Transform(
 	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
+// ingestVoid gives an empty value to the null_count accumulator, if any. The
+// other accumulators skip empty values. This matches what stats1 does.
+func ingestVoid(
+	namedAccumulators *lib.OrderedMap[*utils.Stats1NamedAccumulator],
+	mvalue *mlrval.Mlrval,
+) {
+	accumulator := namedAccumulators.Get("null_count")
+	if accumulator != nil {
+		accumulator.Ingest(mvalue)
+	}
+}
+
 func (tr *TransformerMergeFields) transformByNameList(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
@@ -347,6 +360,7 @@ func (tr *TransformerMergeFields) transformByNameList(
 		}
 
 		if mvalue.IsVoid() { // key present with empty value
+			ingestVoid(tr.namedAccumulators, mvalue)
 			if !tr.keepInputFields {
 				inrec.Remove(valueFieldName)
 			}
@@ -414,6 +428,7 @@ func (tr *TransformerMergeFields) transformByNameRegex(
 		}
 
 		if mvalue.IsVoid() { // Key present with empty value
+			ingestVoid(tr.namedAccumulators, mvalue)
 			if !tr.keepInputFields { // We are modifying the record while iterating over it.
 				next := pe.Next
 				inrec.Unlink(pe)
@@ -517,6 +532,7 @@ func (tr *TransformerMergeFields) transformByCollapsing(
 		// here. (If we were to continue before namedAccumulators.Put(...) we
 		// would be failing to construct the accumulator.)
 		if mvalue.IsVoid() { // key present with empty value
+			ingestVoid(namedAccumulators, mvalue)
 			if !tr.keepInputFields { // We are modifying the record while iterating over it.
 				next := pe.Next
 				inrec.Unlink(pe)
