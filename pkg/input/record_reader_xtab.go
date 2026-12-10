@@ -119,7 +119,7 @@ func (reader *RecordReaderXTAB) processHandle(
 	recordsPerBatch := reader.recordsPerBatch
 
 	// XTAB uses repeated IFS, rather than IRS, to delimit records
-	lineReader := NewLineReader(handle, reader.readerOptions.IFS)
+	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IFS)
 
 	stanzasChannel := make(chan []*tStanza, recordsPerBatch)
 	scannerStop := make(chan struct{})

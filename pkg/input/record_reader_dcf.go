@@ -106,7 +106,7 @@ func (reader *RecordReaderDCF) processHandle(
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
-	pr, err := control.NewParagraphReader(handle, nil)
+	pr, err := control.NewParagraphReader(NewBOMStrippingReader(handle), nil)
 	if err != nil {
 		reader.errorTracker.report(err, errorChannel)
 		return

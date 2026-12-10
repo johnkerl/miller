@@ -92,6 +92,7 @@ func (reader *RecordReaderJSON) processHandle(
 	// TODO: comment
 	recordsPerBatch := reader.recordsPerBatch
 
+	handle = NewBOMStrippingReader(handle)
 	if reader.readerOptions.CommentHandling != cli.CommentsAreData {
 		handle = NewJSONCommentEnabledReader(handle, reader.readerOptions, readerChannel)
 	}
