@@ -205,7 +205,8 @@ func (tr *TransformerDescribe) ingest(
 		}
 
 		fieldDescription.count++
-		if pe.Value.IsVoid() || pe.Value.IsNull() {
+		isNull := pe.Value.IsVoid() || pe.Value.IsNull()
+		if isNull {
 			fieldDescription.nullCount++
 		}
 
@@ -214,8 +215,11 @@ func (tr *TransformerDescribe) ingest(
 			fieldDescription.distinctValues.Put(valueString, pe.Value.Copy())
 		}
 
-		fieldDescription.minAccumulator.Ingest(pe.Value)
-		fieldDescription.maxAccumulator.Ingest(pe.Value)
+		// Leave missing values (empty or JSON null) out of min and max.
+		if !isNull {
+			fieldDescription.minAccumulator.Ingest(pe.Value)
+			fieldDescription.maxAccumulator.Ingest(pe.Value)
+		}
 	}
 }
 
