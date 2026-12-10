@@ -1,0 +1,1 @@
+mlr -n --ofmtf 6 put 'end { a = [1765000000.125, 1765000000.625, 1765000001.125]; print variance(a); print stddev(a); print meaneb(a); print skewness(a); print kurtosis(a) }'

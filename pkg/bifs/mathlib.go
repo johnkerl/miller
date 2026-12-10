@@ -4,6 +4,7 @@ package bifs
 
 import (
 	"math"
+	"math/bits"
 
 	"github.com/johnkerl/miller/v6/pkg/lib"
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
@@ -32,8 +33,32 @@ func _math_unary_void1(input1 *mlrval.Mlrval, f mathLibUnaryFunc, fname string) 
 func math_unary_f_i(input1 *mlrval.Mlrval, f mathLibUnaryFunc, fname string) *mlrval.Mlrval {
 	return mlrval.FromFloat(f(float64(input1.AcquireIntValue())))
 }
+
+// Int-preserving unary functions. Ints above 2**53 don't survive a round trip
+// through float64, so these are computed in integer arithmetic.
 func math_unary_i_i(input1 *mlrval.Mlrval, f mathLibUnaryFunc, fname string) *mlrval.Mlrval {
-	return mlrval.FromInt(int64(f(float64(input1.AcquireIntValue()))))
+	i := input1.AcquireIntValue()
+	switch fname {
+	case "ceil", "floor", "round":
+		return input1
+	case "abs":
+		if i >= 0 {
+			return input1
+		}
+		if i == math.MinInt64 {
+			// -i does not fit in an int; auto-overflow to float.
+			return mlrval.FromFloat(-float64(i))
+		}
+		return mlrval.FromInt(-i)
+	case "sgn":
+		if i > 0 {
+			return mlrval.FromInt(1)
+		} else if i < 0 {
+			return mlrval.FromInt(-1)
+		}
+		return mlrval.FromInt(0)
+	}
+	return mlrval.FromInt(int64(f(float64(i))))
 }
 func math_unary_f_f(input1 *mlrval.Mlrval, f mathLibUnaryFunc, fname string) *mlrval.Mlrval {
 	return mlrval.FromFloat(f(input1.AcquireFloatValue()))
@@ -162,7 +187,19 @@ func BIF_sgn(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 // https://johnkerl.org/miller6/reference-main-arithmetic.html
 
 func pow_f_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
-	foutput := math.Pow(float64(input1.AcquireIntValue()), float64(input2.AcquireIntValue()))
+	base := input1.AcquireIntValue()
+	exponent := input2.AcquireIntValue()
+	if exponent >= 0 {
+		// Use integer arithmetic here: a float64 has only 53 bits of mantissa,
+		// so e.g. 3**39 would come out as 4052555153018976256 rather than
+		// 4052555153018976267.
+		if ioutput, ok := int64Pow(base, exponent); ok {
+			return mlrval.FromInt(ioutput)
+		}
+		return mlrval.FromFloat(math.Pow(float64(base), float64(exponent)))
+	}
+
+	foutput := math.Pow(float64(base), float64(exponent))
 	ioutput := int64(foutput)
 	// Int raised to int power should be float if it can be (i.e. unless overflow)
 	if float64(ioutput) == foutput {
@@ -170,6 +207,45 @@ func pow_f_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	}
 	return mlrval.FromFloat(foutput)
 }
+
+// int64Pow computes base**exponent for exponent >= 0. The second return value
+// is false if the result doesn't fit in a 64-bit signed integer.
+func int64Pow(base, exponent int64) (int64, bool) {
+	negative := base < 0 && exponent%2 == 1
+	b := uint64(base)
+	if base < 0 {
+		b = uint64(-base)
+	}
+	result := uint64(1)
+	for exponent > 0 {
+		if exponent&1 == 1 {
+			hi, lo := bits.Mul64(result, b)
+			if hi != 0 {
+				return 0, false
+			}
+			result = lo
+		}
+		exponent >>= 1
+		if exponent > 0 {
+			hi, lo := bits.Mul64(b, b)
+			if hi != 0 {
+				return 0, false
+			}
+			b = lo
+		}
+	}
+	if negative {
+		if result > 1<<63 {
+			return 0, false
+		}
+		return -int64(result), true
+	}
+	if result > math.MaxInt64 {
+		return 0, false
+	}
+	return int64(result), true
+}
+
 func pow_f_if(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	return mlrval.FromFloat(math.Pow(float64(input1.AcquireIntValue()), input2.AcquireFloatValue()))
 }
@@ -245,7 +321,38 @@ func mlr_roundm(x, m float64) float64 {
 	return math.Round(x/m) * m
 }
 
+// Ints above 2**53 don't survive a round trip through float64, so int-by-int
+// rounding is done in integer arithmetic (halfway cases round away from zero,
+// like math.Round). Cases that overflow an int, or a zero multiple, use floats.
 func roundm_f_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
+	x := input1.AcquireIntValue()
+	m := input2.AcquireIntValue()
+	if m != 0 && m != math.MinInt64 && x != math.MinInt64 {
+		q := x / m
+		r := x % m
+		absr, absm := r, m
+		if absr < 0 {
+			absr = -absr
+		}
+		if absm < 0 {
+			absm = -absm
+		}
+		if absr >= absm-absr {
+			if (x < 0) != (m < 0) {
+				q--
+			} else {
+				q++
+			}
+		}
+		if q == 0 {
+			return mlrval.FromInt(0)
+		}
+		product := q * m
+		if product/q == m && (q != -1 || m != math.MinInt64) {
+			return mlrval.FromInt(product)
+		}
+		return mlrval.FromFloat(float64(q) * float64(m))
+	}
 	return mlrval.FromInt(int64(mlr_roundm(float64(input1.AcquireIntValue()), float64(input2.AcquireIntValue()))))
 }
 func roundm_f_if(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {

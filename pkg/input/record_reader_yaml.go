@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
 	"github.com/johnkerl/miller/v6/pkg/lib"
@@ -15,6 +15,7 @@ import (
 type RecordReaderYAML struct {
 	readerOptions   *cli.TReaderOptions
 	recordsPerBatch int64
+	errorTracker    *inputErrorTracker
 }
 
 func NewRecordReaderYAML(
@@ -34,6 +35,7 @@ func (reader *RecordReaderYAML) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil {
 		if len(filenames) == 0 {
 			handle, err := lib.OpenStdin(
@@ -42,7 +44,7 @@ func (reader *RecordReaderYAML) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -55,14 +57,20 @@ func (reader *RecordReaderYAML) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -74,6 +82,9 @@ func (reader *RecordReaderYAML) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool,
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 	decoder := yaml.NewDecoder(handle)
@@ -95,14 +106,15 @@ func (reader *RecordReaderYAML) processHandle(
 			break
 		}
 		if err != nil {
-			errorChannel <- err
-			return
+			reader.errorTracker.report(err, errorChannel)
+			break
 		}
 
 		if mlrval.IsMap() {
 			record := mlrval.GetMap()
 			if record == nil {
-				errorChannel <- fmt.Errorf("internal coding error in YAML record-reader")
+				err := fmt.Errorf("internal coding error in YAML record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 			context.UpdateForInputRecord()
@@ -114,21 +126,28 @@ func (reader *RecordReaderYAML) processHandle(
 		} else if mlrval.IsArray() {
 			records := mlrval.GetArray()
 			if records == nil {
-				errorChannel <- fmt.Errorf("internal coding error in YAML record-reader")
+				err := fmt.Errorf("internal coding error in YAML record-reader")
+				reader.errorTracker.report(err, errorChannel)
 				return
 			}
 			for _, mv := range records {
 				if !mv.IsMap() {
-					errorChannel <- fmt.Errorf(
+					err := fmt.Errorf(
 						"valid but unmillerable YAML: expected map (object); got %s",
 						mv.GetTypeName(),
 					)
-					return
+					if reader.errorTracker.report(err, errorChannel) {
+						return
+					}
+					continue
 				}
 				record := mv.GetMap()
 				if record == nil {
-					errorChannel <- fmt.Errorf("internal coding error in YAML record-reader")
-					return
+					err := fmt.Errorf("internal coding error in YAML record-reader")
+					if reader.errorTracker.report(err, errorChannel) {
+						return
+					}
+					continue
 				}
 				context.UpdateForInputRecord()
 				recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
@@ -138,11 +157,14 @@ func (reader *RecordReaderYAML) processHandle(
 				}
 			}
 		} else {
-			errorChannel <- fmt.Errorf(
+			err := fmt.Errorf(
 				"valid but unmillerable YAML: expected map (object); got %s",
 				mlrval.GetTypeName(),
 			)
-			return
+			if reader.errorTracker.report(err, errorChannel) {
+				return
+			}
+			continue
 		}
 	}
 

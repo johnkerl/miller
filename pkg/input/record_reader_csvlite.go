@@ -53,8 +53,9 @@ type RecordReaderCSVLite struct {
 	inputLineNumber int64
 	headerStrings   []string
 
-	useVoidRep bool
-	voidRep    string // For pprint output, empty strings are mapped to "-"; this is for reading them back in
+	useVoidRep   bool
+	voidRep      string // For pprint output, empty strings are mapped to "-"; this is for reading them back in
+	errorTracker *inputErrorTracker
 }
 
 func NewRecordReaderCSVLite(
@@ -84,6 +85,7 @@ func (reader *RecordReaderCSVLite) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -92,7 +94,7 @@ func (reader *RecordReaderCSVLite) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(
 					handle,
@@ -112,9 +114,11 @@ func (reader *RecordReaderCSVLite) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
-					reader.processHandle(
+					done := reader.processHandle(
 						handle,
 						filename,
 						&context,
@@ -123,13 +127,20 @@ func (reader *RecordReaderCSVLite) Read(
 						downstreamDoneChannel,
 					)
 					_ = handle.Close()
+					if done || reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
+// processHandle returns whether the scanner received a downstream-done signal.
+// Keep that state across files: the scanner consumes the signal, so the next
+// file must not wait for another one.
 func (reader *RecordReaderCSVLite) processHandle(
 	handle io.Reader,
 	filename string,
@@ -137,15 +148,24 @@ func (reader *RecordReaderCSVLite) processHandle(
 	readerChannel chan<- []*types.RecordAndContext, // list of *types.RecordAndContext
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
-) {
+) bool {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
 
 	recordsPerBatch := reader.recordsPerBatch
-	lineReader := NewLineReader(handle, reader.readerOptions.IRS)
-	linesChannel := make(chan []string, recordsPerBatch)
-	go channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
+	linesChannel := make(chan []string, readAheadBatches)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan bool, 1)
+	go func() {
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.recordBatchGetter(reader, linesChannel, filename, context, errorChannel)
@@ -156,6 +176,8 @@ func (reader *RecordReaderCSVLite) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	return <-scannerDone
 }
 
 func getRecordBatchExplicitCSVHeader(
@@ -213,6 +235,7 @@ func getRecordBatchExplicitCSVHeader(
 
 		if reader.headerStrings == nil {
 			reader.headerStrings = fields
+			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
 			// Get data lines on subsequent loop iterations
 		} else {
 			if !reader.readerOptions.AllowRaggedCSVInput && len(reader.headerStrings) != len(fields) {
@@ -220,8 +243,10 @@ func getRecordBatchExplicitCSVHeader(
 					"CSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			record := arena.NewRecord()
@@ -256,8 +281,9 @@ func getRecordBatchExplicitCSVHeader(
 					for i = nd; i < nh; i++ {
 						_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 						if err != nil {
-							errorChannel <- err
-							return
+							if reader.errorTracker.report(err, errorChannel) {
+								return recordsAndContexts, true
+							}
 						}
 					}
 				}
@@ -328,14 +354,17 @@ func getRecordBatchImplicitCSVHeader(
 			for i := range n {
 				reader.headerStrings[i] = strconv.Itoa(i + 1)
 			}
+			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
 		} else {
 			if !reader.readerOptions.AllowRaggedCSVInput && len(reader.headerStrings) != len(fields) {
 				err := fmt.Errorf(
 					"CSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 		}
 
@@ -375,8 +404,9 @@ func getRecordBatchImplicitCSVHeader(
 				for i = nd; i < nh; i++ {
 					_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 					if err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}

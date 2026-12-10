@@ -1,0 +1,1 @@
+mlr --ijson check -n 0 ${CASEDIR}/input.jsonl

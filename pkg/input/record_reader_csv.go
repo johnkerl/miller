@@ -1,6 +1,7 @@
 package input
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -21,10 +22,17 @@ type RecordReaderCSV struct {
 	csvLazyQuotes       bool  // Maps directly to Go's CSV library's LazyQuotes
 	csvTrimLeadingSpace bool  // Maps directly to Go's CSV library's TrimLeadingSpace
 
-	filename   string
-	rowNumber  int64
-	needHeader bool
-	header     []string
+	filename             string
+	rowNumber            int64
+	needHeader           bool
+	header               []string
+	duplicateHeaderNames map[string]bool
+	// headerIsUnique lets records skip the per-field duplicate-key lookup.
+	// The first record with a full set of fields sets it, so that a file with
+	// no such records does not pay for the check.
+	headerIsUnique bool
+	headerChecked  bool
+	errorTracker   *inputErrorTracker
 }
 
 func NewRecordReaderCSV(
@@ -58,6 +66,7 @@ func (reader *RecordReaderCSV) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -66,7 +75,7 @@ func (reader *RecordReaderCSV) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -79,17 +88,37 @@ func (reader *RecordReaderCSV) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
-					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
+					done := reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if done || reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
+type csvScanError struct {
+	recordIndex int
+	err         error
+	fatal       bool
+}
+
+type csvRecordBatch struct {
+	records [][]string
+	errs    []csvScanError
+}
+
+// processHandle returns whether the scanner received a downstream-done signal.
+// Keep that state across files: the scanner consumes the signal, so the next
+// file must not wait for another one.
 func (reader *RecordReaderCSV) processHandle(
 	handle io.Reader,
 	filename string,
@@ -97,7 +126,10 @@ func (reader *RecordReaderCSV) processHandle(
 	readerChannel chan<- []*types.RecordAndContext, // list of *types.RecordAndContext
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
-) {
+) bool {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -106,6 +138,7 @@ func (reader *RecordReaderCSV) processHandle(
 	reader.rowNumber = 0
 	reader.needHeader = !reader.readerOptions.UseImplicitHeader
 	reader.header = nil
+	reader.duplicateHeaderNames = nil
 
 	csvReader := csv.NewReader(NewBOMStrippingReader(handle))
 	csvReader.Comma = rune(reader.ifs0)
@@ -119,9 +152,16 @@ func (reader *RecordReaderCSV) processHandle(
 		}
 	}
 
-	csvRecordsChannel := make(chan [][]string, recordsPerBatch)
-	go channelizedCSVRecordScanner(csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel,
-		recordsPerBatch)
+	csvRecordsChannel := make(chan csvRecordBatch, readAheadBatches)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan bool, 1)
+	multiErrorMode := reader.errorTracker.multiErrorMode()
+	go func() {
+		scannerDone <- channelizedCSVRecordScanner(
+			csvReader, csvRecordsChannel, downstreamDoneChannel, scannerStop,
+			multiErrorMode, recordsPerBatch,
+		)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(csvRecordsChannel, errorChannel, context)
@@ -132,22 +172,34 @@ func (reader *RecordReaderCSV) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	return <-scannerDone
 }
 
 // TODO: comment
 func channelizedCSVRecordScanner(
 	csvReader *csv.Reader,
-	csvRecordsChannel chan<- [][]string,
+	csvRecordsChannel chan<- csvRecordBatch,
 	downstreamDoneChannel <-chan bool, // for mlr head
-	errorChannel chan error,
+	stopScanner <-chan struct{},
+	multiErrorMode bool,
 	recordsPerBatch int64,
-) {
+) bool {
 	i := int64(0)
 	done := false
 
-	csvRecords := make([][]string, 0, recordsPerBatch)
+	batch := csvRecordBatch{
+		records: make([][]string, 0, recordsPerBatch),
+	}
 
 	for {
+		select {
+		case <-stopScanner:
+			close(csvRecordsChannel)
+			return done
+		default:
+		}
+
 		i++
 
 		csvRecord, err := csvReader.Read()
@@ -157,11 +209,19 @@ func channelizedCSVRecordScanner(
 		if err != nil && csvRecord == nil {
 			// See https://golang.org/pkg/encoding/csv.
 			// We handle field-count ourselves.
-			errorChannel <- err
-			break
+			var parseErr *csv.ParseError
+			isParseErr := errors.As(err, &parseErr)
+			batch.errs = append(batch.errs, csvScanError{
+				recordIndex: len(batch.records),
+				err:         err,
+				fatal:       !isParseErr,
+			})
+			if !multiErrorMode || !isParseErr {
+				break
+			}
+		} else {
+			batch.records = append(batch.records, csvRecord)
 		}
-
-		csvRecords = append(csvRecords, csvRecord)
 
 		// See if downstream processors will be ignoring further data (e.g. mlr
 		// head).  If so, stop reading. This makes 'mlr head hugefile' exit
@@ -170,28 +230,44 @@ func channelizedCSVRecordScanner(
 			select {
 			case <-downstreamDoneChannel:
 				done = true
-				break
+			case <-stopScanner:
+				close(csvRecordsChannel)
+				return done
 			default:
-				break
 			}
 			if done {
 				break
 			}
-			csvRecordsChannel <- csvRecords
-			csvRecords = make([][]string, 0, recordsPerBatch)
+			select {
+			case csvRecordsChannel <- batch:
+			case <-stopScanner:
+				close(csvRecordsChannel)
+				return done
+			}
+			batch = csvRecordBatch{
+				records: make([][]string, 0, recordsPerBatch),
+			}
 		}
 
 		if done {
 			break
 		}
 	}
-	csvRecordsChannel <- csvRecords
+	if len(batch.records) > 0 || len(batch.errs) > 0 {
+		select {
+		case csvRecordsChannel <- batch:
+		case <-stopScanner:
+			close(csvRecordsChannel)
+			return done
+		}
+	}
 	close(csvRecordsChannel) // end-of-stream marker
+	return done
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
 func (reader *RecordReaderCSV) getRecordBatch(
-	csvRecordsChannel <-chan [][]string,
+	csvRecordsChannel <-chan csvRecordBatch,
 	errorChannel chan error,
 	context *types.Context,
 ) (
@@ -201,7 +277,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	recordsAndContexts = []*types.RecordAndContext{}
 	dedupeFieldNames := reader.readerOptions.DedupeFieldNames
 
-	csvRecords, more := <-csvRecordsChannel
+	batch, more := <-csvRecordsChannel
 	if !more {
 		return recordsAndContexts, true
 	}
@@ -209,7 +285,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	// Batch-arena: draw all field entries/values for this batch of records from
 	// two slabs instead of allocating each field individually. See RecordArena.
 	nfields := 0
-	for _, csvRecord := range csvRecords {
+	for _, csvRecord := range batch.records {
 		nfields += len(csvRecord)
 	}
 	arena := mlrval.NewRecordArena(nfields)
@@ -217,10 +293,27 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	// Batch-allocate the RecordAndContext wrappers too: one slab for the whole
 	// batch instead of one heap object per record. Comment/output-string entries
 	// (rare) still allocate individually via maybeConsumeComment.
-	racSlab := make([]types.RecordAndContext, len(csvRecords))
+	racSlab := make([]types.RecordAndContext, len(batch.records))
 	racIndex := 0
 
-	for _, csvRecord := range csvRecords {
+	errIdx := 0
+	reportScanErrorsUpTo := func(recordIdx int) bool {
+		for errIdx < len(batch.errs) && batch.errs[errIdx].recordIndex <= recordIdx {
+			se := batch.errs[errIdx]
+			errIdx++
+			reader.rowNumber++
+			stop := reader.errorTracker.report(se.err, errorChannel)
+			if se.fatal || stop {
+				return true
+			}
+		}
+		return false
+	}
+
+	for recIdx, csvRecord := range batch.records {
+		if reportScanErrorsUpTo(recIdx) {
+			return recordsAndContexts, true
+		}
 
 		if reader.needHeader {
 			isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
@@ -229,6 +322,11 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			}
 
 			reader.header = csvRecord
+			if dedupeFieldNames {
+				reader.duplicateHeaderNames = getDuplicateFieldNames(reader.header)
+			}
+			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 			reader.rowNumber++
 			reader.needHeader = false
 			continue
@@ -246,6 +344,8 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			for i := range n {
 				reader.header[i] = strconv.Itoa(i + 1)
 			}
+			reader.headerChecked = false
+			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
 		}
 
 		record := arena.NewRecord()
@@ -254,9 +354,19 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		nd := int64(len(csvRecord))
 
 		if nh == nd {
-			for i := range nh {
-				key := reader.header[i]
-				arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
+			if !reader.headerChecked {
+				reader.headerIsUnique = allUnique(reader.header)
+				reader.headerChecked = true
+			}
+			if reader.headerIsUnique {
+				for i := range nh {
+					arena.PutDeferredNew(record, reader.header[i], csvRecord[i])
+				}
+			} else {
+				for i := range nh {
+					key := reader.header[i]
+					arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
+				}
 			}
 
 		} else {
@@ -272,8 +382,10 @@ func (reader *RecordReaderCSV) getRecordBatch(
 					"CSV header/data length mismatch %d != %d at filename %s row %d",
 					nh, nd, reader.filename, reader.rowNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			i := int64(0)
@@ -289,7 +401,22 @@ func (reader *RecordReaderCSV) getRecordBatch(
 					arena.PutDeferred(record, key, csvRecord[i], dedupeFieldNames)
 				}
 			}
-			// if nh > nd: leave it short. This is a job for unsparsify.
+			// Keep unique missing fields absent, as before. Missing duplicate
+			// header fields need an explicit VOID value so the deduped column
+			// remains part of the row schema.
+			if nh > nd && len(reader.duplicateHeaderNames) > 0 {
+				for i := nd; i < nh; i++ {
+					key := reader.header[i]
+					if !reader.duplicateHeaderNames[key] {
+						continue
+					}
+					if _, err := record.PutReferenceMaybeDedupe(key, mlrval.VOID.Copy(), true); err != nil {
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
+					}
+				}
+			}
 		}
 
 		context.UpdateForInputRecord()
@@ -301,7 +428,39 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		recordsAndContexts = append(recordsAndContexts, rac)
 	}
 
+	if reportScanErrorsUpTo(len(batch.records)) {
+		return recordsAndContexts, true
+	}
+
 	return recordsAndContexts, false
+}
+
+func getDuplicateFieldNames(fieldNames []string) map[string]bool {
+	seen := make(map[string]bool, len(fieldNames))
+	var duplicates map[string]bool
+	for _, fieldName := range fieldNames {
+		if seen[fieldName] {
+			if duplicates == nil {
+				duplicates = make(map[string]bool)
+			}
+			duplicates[fieldName] = true
+		} else {
+			seen[fieldName] = true
+		}
+	}
+	return duplicates
+}
+
+// allUnique returns true if no string appears twice in keys.
+func allUnique(keys []string) bool {
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			return false
+		}
+		seen[key] = struct{}{}
+	}
+	return true
 }
 
 // maybeConsumeComment returns true if the CSV record should be processed as
@@ -383,11 +542,8 @@ func (bsr *BOMStrippingReader) Read(p []byte) (n int, err error) {
 	}
 	bsr.pastBOM = true
 
-	// Return error conditions right away.
+	// Process any returned data before propagating the read error.
 	n, err = bsr.underlying.Read(p)
-	if err != nil {
-		return n, err
-	}
 
 	// Either this is a small file (maybe a zero-length file, which happens) or
 	// it's a big file but we were invoked with a tiny buffer size of 1 or 2.
@@ -402,7 +558,7 @@ func (bsr *BOMStrippingReader) Read(p []byte) (n int, err error) {
 		for i := 0; i < n-3; i++ {
 			p[i] = p[i+3]
 		}
-		return n - 3, nil
+		return n - 3, err
 	}
 
 	// No BOM found (normal case).

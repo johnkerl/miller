@@ -173,14 +173,22 @@ func channelizedLineReader(
 	lineReader ILineReader,
 	linesChannel chan<- []string,
 	downstreamDoneChannel <-chan bool, // for mlr head
+	stopScanner <-chan struct{},
 	recordsPerBatch int64,
-) {
+) bool {
 	i := int64(0)
 	done := false
 
 	lines := make([]string, 0, recordsPerBatch)
 
 	for {
+		select {
+		case <-stopScanner:
+			close(linesChannel)
+			return done
+		default:
+		}
+
 		line, err := lineReader.Read()
 		if err != nil {
 			if lib.IsEOF(err) {
@@ -201,14 +209,20 @@ func channelizedLineReader(
 			select {
 			case <-downstreamDoneChannel:
 				done = true
-				break
+			case <-stopScanner:
+				close(linesChannel)
+				return done
 			default:
-				break
 			}
 			if done {
 				break
 			}
-			linesChannel <- lines
+			select {
+			case linesChannel <- lines:
+			case <-stopScanner:
+				close(linesChannel)
+				return done
+			}
 			lines = make([]string, 0, recordsPerBatch)
 		}
 
@@ -216,6 +230,12 @@ func channelizedLineReader(
 			break
 		}
 	}
-	linesChannel <- lines
+	select {
+	case linesChannel <- lines:
+	case <-stopScanner:
+		close(linesChannel)
+		return done
+	}
 	close(linesChannel) // end-of-stream marker
+	return done
 }

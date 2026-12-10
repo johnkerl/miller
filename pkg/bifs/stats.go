@@ -354,6 +354,21 @@ func BIF_sum4(collection *mlrval.Mlrval) *mlrval.Mlrval {
 	return collection_sum_of_function(collection, f)
 }
 
+// shiftedByFirst returns the values of the collection minus the first one, for
+// the same reason as the stats1 moment accumulators.
+func shiftedByFirst(collection *mlrval.Mlrval) *mlrval.Mlrval {
+	var first *mlrval.Mlrval
+	values := make([]*mlrval.Mlrval, 0)
+	mlrval.CollectionFold(collection, mlrval.FromInt(0), func(a, b *mlrval.Mlrval) *mlrval.Mlrval {
+		if first == nil {
+			first = b
+		}
+		values = append(values, BIF_minus_binary(b, first))
+		return a
+	})
+	return mlrval.FromArray(values)
+}
+
 func BIF_mean(collection *mlrval.Mlrval) *mlrval.Mlrval {
 	ok, valueIfNot := check_collection(collection, "mean")
 	if !ok {
@@ -373,6 +388,7 @@ func BIF_meaneb(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_mean_eb(n, sum, sum2)
@@ -384,6 +400,7 @@ func BIF_variance(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_variance(n, sum, sum2)
@@ -395,6 +412,7 @@ func BIF_stddev(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_stddev(n, sum, sum2)
@@ -406,6 +424,7 @@ func BIF_skewness(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	sum3 := BIF_sum3(collection)
@@ -418,6 +437,7 @@ func BIF_kurtosis(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	sum3 := BIF_sum3(collection)

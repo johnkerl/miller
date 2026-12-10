@@ -47,8 +47,11 @@ func TSVDecodeField(input string) string {
 // TSVEncodeField is for the TSV record-writer.
 func TSVEncodeField(input string) string {
 	var buffer bytes.Buffer
-	for _, r := range input {
-		switch r {
+	// Iterate over bytes, not runes: ranging over a string would turn each byte
+	// which is not valid UTF-8 into U+FFFD. All the bytes we escape are ASCII.
+	for i := 0; i < len(input); i++ {
+		c := input[i]
+		switch c {
 		case '\\':
 			buffer.WriteByte('\\')
 			buffer.WriteByte('\\')
@@ -62,7 +65,7 @@ func TSVEncodeField(input string) string {
 			buffer.WriteByte('\\')
 			buffer.WriteByte('t')
 		default:
-			buffer.WriteRune(r)
+			buffer.WriteByte(c)
 		}
 	}
 	return buffer.String()

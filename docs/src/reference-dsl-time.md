@@ -244,18 +244,36 @@ Notes:
 * The names `strftime` and `strptime` far predate Miller; they were chosen for familiarity. The `f` is for _format_: from epoch-seconds to human-readable string. The `p` is for _parse_: for doing the reverse.
 * Even though Miller is written in Go as of Miller 6, it still largely preserves [C-like](https://en.wikipedia.org/wiki/C_date_and_time_functions#strftime) `strftime` and `strptime` semantics. As noted below, not all format strings used by the C library are recognized.
   * For `strftime`, this is thanks to [https://github.com/lestrrat-go/strftime](https://github.com/lestrrat-go/strftime), with a Miller-specific modification for fractional seconds.
-  * For `strftime`, this is thanks to [https://github.com/pbnjay/strptime](https://github.com/pbnjay/strptime), with Miller-specific modifications.
+  * For `strptime`, this is thanks to [https://github.com/pbnjay/strptime](https://github.com/pbnjay/strptime), with Miller-specific modifications.
+* Miller uses English weekday and month names for both formatting and parsing, including `%a`, `%A`, `%b`, `%B`, and `%h`. `%p` uses `AM` and `PM`. The `LANG`, `LC_TIME`, and `LC_ALL` environment variables do not select another language or change the date/time formats below. This also applies to `strftime_local` and `strptime_local`: `local` selects a timezone, not a language or locale.
+
+For example, even with Russian locale settings, the names are English. Use numeric months when exchanging dates without language-specific names:
+
+<pre class="pre-highlight-in-pair">
+<b>LANG=ru_RU.UTF-8 LC_TIME=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 mlr -n put 'begin {</b>
+<b>  print strftime(0, "%A, %d %B %Y, %H:%M");</b>
+<b>  print strptime("01 January 1970", "%d %B %Y");</b>
+<b>  print strptime("04September2024", "%d%B%Y");</b>
+<b>  print strftime(0, "%Y-%m-%d");</b>
+<b>}'</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Thursday, 01 January 1970, 00:00
+0
+1725408000
+1970-01-01
+</pre>
 
 Available format strings for `strftime`, taken directly from [https://github.com/lestrrat-go/strftime](https://github.com/lestrrat-go/strftime) except for `%1..%9`, `%s`, `%N`, and `%O` which are Miller-specific additions:
 
 | Pattern | Description |
 |---------|-------------|
-| `%A` | national representation of the full weekday name |
-| `%a` | national representation of the abbreviated weekday |
-| `%B` | national representation of the full month name |
-| `%b` | national representation of the abbreviated month name |
+| `%A` | full English weekday name |
+| `%a` | abbreviated English weekday name |
+| `%B` | full English month name |
+| `%b` | abbreviated English month name |
 | `%C` | (year / 100) as decimal number; single digits are preceded by a zero |
-| `%c` | national representation of time and date |
+| `%c` | equivalent to `%a %b %e %H:%M:%S %Y` |
 | `%D` | equivalent to `%m/%d/%y` |
 | `%d` | day of the month as a decimal number (01-31) |
 | `%e` | the day of the month as a decimal number (1-31); single digits are preceded by a blank |
@@ -271,7 +289,7 @@ Available format strings for `strftime`, taken directly from [https://github.com
 | `%n` | a newline |
 | `%N` | zero-padded nanoseconds |
 | `%O` | non-zero-padded nanoseconds |
-| `%p` | national representation of either "ante meridiem" (a.m.) or "post meridiem" (p.m.) as appropriate. |
+| `%p` | `AM` or `PM`, as appropriate |
 | `%R` | equivalent to `%H:%M` |
 | `%r` | equivalent to `%I:%M:%S %p` |
 | `%s` | integer seconds since the epoch |
@@ -285,8 +303,8 @@ Available format strings for `strftime`, taken directly from [https://github.com
 | `%v` | equivalent to `%e-%b-%Y` |
 | `%W` | the week number of the year (Monday as the first day of the week) as a decimal number (00-53) |
 | `%w` | the weekday (Sunday as the first day of the week) as a decimal number (0-6) |
-| `%X` | national representation of the time |
-| `%x` | national representation of the date |
+| `%X` | equivalent to `%H:%M:%S` |
+| `%x` | equivalent to `%m/%d/%y` |
 | `%Y` | the year with century as a decimal number |
 | `%y` | the year without century as a decimal number (00-99) |
 | `%Z` | the time zone name |
@@ -298,11 +316,11 @@ Available format strings for `strptime`:
 | Pattern | Description |
 |---------|-------------|
 | `%%` |  A literal '%' character. |
-| `%a` |  Weekday as locale’s abbreviated name. |
-| `%A` |  Weekday as locale’s full name. |
-| `%b` |  Month as locale’s abbreviated name. |
-| `%B` |  Month as locale’s full name. |
-| `%c` |  Locale’s date and time representation. Equivalent to `%a %b %e %H:%M:%S %Y`. |
+| `%a` |  Abbreviated English weekday name. |
+| `%A` |  Full English weekday name. |
+| `%b` |  Abbreviated English month name. |
+| `%B` |  Full English month name. |
+| `%c` |  Equivalent to `%a %b %e %H:%M:%S %Y`. |
 | `%d` |  Day of the month as a zero-padded decimal number. |
 | `%D` |  Equivalent to `%m/%d/%y`. |
 | `%e` |  Day of the month as a space-padded decimal number. |
@@ -312,15 +330,19 @@ Available format strings for `strptime`:
 | `%H` |  Hour (24-hour clock) as a zero-padded decimal number. |
 | `%I` |  Hour (12-hour clock) as a zero-padded decimal number. |
 | `%j` |  Three-digit day of year, like 004 or 363. |
+| `%k` |  Hour (24-hour clock, 0–23) as a space-padded decimal number. |
+| `%l` |  Hour (12-hour clock, 1–12) as a space-padded decimal number. |
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
-| `%p` |  Locale’s equivalent of either AM or PM. |
+| `%n` |  Zero or more whitespace characters (same as `%t`). |
+| `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
-| `%x` |  Locale’s date representation. Equivalent to `%m/%d/%y`. |
-| `%X` |  Locale’s time representation. Equivalent to `%H:%M:%S`. |
+| `%x` |  Equivalent to `%m/%d/%y`. |
+| `%X` |  Equivalent to `%H:%M:%S`. |
 | `%y` |  Year without century as a zero-padded decimal number. |
 | `%Y` |  Year with century as a decimal number. |
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
@@ -361,10 +383,6 @@ Thursday, January  1, 1970
 09:33 PM
 </pre>
 
-Unfortunately, names from `%A` and `%B` are only available in English, as an artifact of a design
-choice in the Go `time` library which Miller (and its `strftime` / `strptime` supporting packages as
-noted above) rely on.
-
 ## A note on timezones
 
 A note on timezones for `strptime`:
@@ -393,7 +411,7 @@ For historical reasons, Miller's `strftime` and `strptime` use different format 
 1970-01-02 10:17:36.7
 1970-01-02 10:17:36.789
 1970-01-02 10:17:36.789000
-(error)
+123456.789
 123456.789
 </pre>
 
@@ -493,6 +511,40 @@ sec2dhms  (class=time #args=1) Formats integer seconds as in sec2dhms(500000) = 
 sec2hms  (class=time #args=1) Formats integer seconds as in sec2hms(5000) = "01:23:20"
 </pre>
 
+## Calendar differences between dates
+
+The [datediff](reference-dsl-builtin-functions.md#datediff) function computes the difference
+between two dates in calendar units, in the manner of the `DATEDIF` function found in spreadsheet
+programs. Its first two arguments are seconds since the epoch, as produced by
+[strptime](reference-dsl-builtin-functions.md#strptime); the third is one of `"y"`, `"m"`, or `"d"`
+for complete years, complete months, or days between the two dates, or `"ym"`, `"yd"`, or `"md"`
+for months ignoring years, days ignoring years, or days ignoring months and years, respectively:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr -n put 'end {</b>
+<b>  t1 = strptime("2001-06-01", "%Y-%m-%d");</b>
+<b>  t2 = strptime("2002-08-15", "%Y-%m-%d");</b>
+<b>  print datediff(t1, t2, "y");</b>
+<b>  print datediff(t1, t2, "m");</b>
+<b>  print datediff(t1, t2, "d");</b>
+<b>  print datediff(t1, t2, "ym");</b>
+<b>  print datediff(t1, t2, "yd");</b>
+<b>  print datediff(t1, t2, "md");</b>
+<b>}'</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+1
+14
+440
+2
+75
+14
+</pre>
+
+Differences are computed on calendar dates in GMT, ignoring any time-of-day parts. Unlike the
+spreadsheet versions, which error when the first date is after the second, `datediff` negates the
+result in that case.
+
 ## Timezone troubleshooting
 
 Since Miller applies your `TZ` environment variable at startup, a timezone problem can make _any_
@@ -511,24 +563,30 @@ mlr :  time: invalid location name
 
 There are two distinct causes.
 
-**Cause 1: `TZ` is set to a file path.** The Go `time` library, which Miller uses, accepts only
+**Cause 1: an invalid timezone name or an unreadable timezone file.** `TZ` accepts
 [IANA timezone names](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) such as
-`America/New_York` (plus the special values `UTC` and `Local`). Unlike the C library, it does not
-accept file paths such as `/usr/share/zoneinfo/US/Eastern`, nor the POSIX form with a leading colon
-such as `:/etc/localtime` -- even though those work fine with other tools on your system (and worked
-with Miller 5, which used the C library):
+`America/New_York`, the special values `UTC` and `Local`, and absolute paths to TZif files such as
+`/usr/share/zoneinfo/US/Eastern`. An optional leading colon is accepted, as in `:UTC` or
+`:/etc/localtime`:
 
 <pre class="pre-highlight-in-pair">
-<b>export TZ=/usr/share/zoneinfo/US/Eastern</b>
-<b>mlr -n put 'end { print strftime_local(0, "%Y-%m-%d %H:%M:%S %Z") }'</b>
+<b>TZ=:UTC mlr -n put 'begin { print sec2localtime(0) }'</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-mlr: TZ environment variable appears malformed: "/usr/share/zoneinfo/US/Eastern"
+1970-01-01 00:00:00
 </pre>
 
-The remedy is to set `TZ` to the zone's name rather than its file path -- here, `export
-TZ=US/Eastern` -- or to unset it (`unset TZ`, or `export TZ=""`), in which case Miller uses the
-system's local-time setting.
+These forms work at startup, with `--tz`, and when changing `ENV["TZ"]` in the DSL. File-backed
+timezones retain their transition rules; they are not reduced to the current numeric offset.
+The file must be readable, must contain valid TZif data, and must not exceed Go's timezone-file
+size limit of 10 MiB. Invalid names and invalid files still produce an error rather than silently
+falling back to UTC. Timezone arguments passed directly to functions such as `sec2localtime`
+continue to use timezone names, not file paths.
+
+For an invalid name, use a valid IANA name. For a file, check its path, permissions, and contents.
+Unsetting `TZ` uses the system's local-time setting at startup. Setting it to `""` also requires
+no database lookup; changing it to an empty value within the DSL leaves the current timezone
+unchanged.
 
 **Cause 2: the timezone database is missing.** Go programs such as Miller normally read timezone
 definitions from a database on the host system, and (unlike C programs) don't fall back to any
@@ -550,7 +608,8 @@ The database is normally present on Linux and macOS (at `/usr/share/zoneinfo`), 
 Remedies, in decreasing order of thoroughness:
 
 * Install the timezone database: `apk add tzdata` on Alpine, `apt-get install tzdata` on
-  Debian/Ubuntu, and so on; on Windows, install Go as noted above.
+  Debian/Ubuntu, `zypper install timezone` on SLES and openSUSE, and so on; on Windows,
+  install Go as noted above.
 * Point the `ZONEINFO` environment variable at a zoneinfo directory or zip file -- the Go `time`
   library checks it before the default system locations. For example, a Go installation provides
   one at `$GOROOT/lib/time/zoneinfo.zip`.

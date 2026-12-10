@@ -2,6 +2,47 @@
 
 **Miller is like awk, sed, cut, join, and sort for data formats such as CSV, TSV, JSON, JSON Lines, and positionally-indexed.**
 
+```bash
+brew install miller    # or apt-get, yum, choco, winget, ... -- see Installing below
+```
+
+Group-by aggregation on a CSV file:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f stats1 -a count,mean,max -f quantity -g shape example.csv
+shape    quantity_count quantity_mean quantity_max
+triangle 3              68.34         81.23
+square   4              76.60         79.28
+circle   3              47.10         63.98
+```
+
+Computed columns, sort, and top-N, chained with `then`:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f put '$total = $quantity * $rate' \
+    then sort -nr total then head -n 3 then cut -f color,shape,quantity,rate,total example.csv
+color  shape    quantity rate total
+red    square   77.20    9.53 735.78
+purple triangle 81.23    8.59 697.84
+purple square   72.37    8.24 596.57
+```
+
+Nested JSON Lines (API logs, eval results, fine-tuning datasets) flattened to CSV, streaming,
+so files larger than RAM are fine:
+
+```
+$ mlr --ijsonl --ocsv cat llm-calls.jsonl
+id,model,usage.input_tokens,usage.output_tokens,latency_ms
+req-001,model-a,1200,310,842
+req-002,model-b,450,95,391
+req-003,model-a,2300,780,1630
+```
+
+The example files are
+[example.csv](https://github.com/johnkerl/miller/blob/main/docs/src/example.csv) and
+[llm-calls.jsonl](https://github.com/johnkerl/miller/blob/main/docs/src/llm-calls.jsonl).
+For more, see [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min).
+
 # What can Miller do for me?
 
 With Miller, you get to use named fields without needing to count positional
@@ -44,7 +85,7 @@ There's a good chance you can get Miller pre-built for your system:
 
 |OS|Installation command|
 |---|---|
-|Linux|`yum install miller`<br/> `apt-get install miller`<br/> `snap install miller`|
+|Linux|`yum install miller`<br/> `apt-get install miller`<br/> `zypper install miller`<br/> `snap install miller`|
 |Mac|`brew install miller`<br/>`port install miller`|
 |Windows|`choco install miller`<br/>`winget install Miller.Miller`<br/>`scoop install main/miller`|
 
@@ -52,7 +93,7 @@ On Windows, after Chocolatey, WinGet, or Scoop, open a **new** terminal so `PATH
 
 See also [README-versions.md](./README-versions.md) for a full list of package versions. Note that long-term-support (LtS) releases will likely be on older versions.
 
-See also [building from source](https://miller.readthedocs.io/en/latest/build.html).
+See also [building from source](https://miller.readthedocs.io/en/latest/build/).
 
 # Features
 
@@ -108,6 +149,7 @@ and expect it to work.
 [![deepwiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/johnkerl/miller)
 
 * [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min)
+* [Miller and AI](https://miller.readthedocs.io/en/main/ai/): the Miller agent skill, MCP server, and [llms.txt](https://miller.readthedocs.io/en/main/llms.txt) <!-- TODO: main -> latest after the next release -->
 * [A Guide To Command-Line Data Manipulation](https://www.smashingmagazine.com/2022/12/guide-command-line-data-manipulation-cli-miller)
 * [A quick tutorial on Miller](https://www.ict4g.net/adolfo/notes/data-analysis/miller-quick-tutorial.html)
 * [Miller Exercises](https://github.com/GuilloteauQ/miller-exercises)
@@ -117,7 +159,7 @@ and expect it to work.
 * [Linux Magazine: Process structured text files with Miller](https://www.linux-magazine.com/Issues/2016/187/Miller)
 * [Miller: Command Line CSV File Processing](https://onepointzero.app/posts/miller-command-line-csv-file-processing/)
 * [Miller - A Swiss Army Chainsaw for CSV Data, Data Science and Data Munging](https://fuzzyblog.io/blog/data_science/2022/05/13/miller-a-swiss-army-chainsaw-for-csv-data-data-science-and-data-munging.html)
-* [Pandas Killer: mlr, the Scientist](https://xvzftube.xyz/posts/pandas_killers/#mlr%3A-the-scientist)
+* [Pandas Killer: mlr, the Scientist](https://web.archive.org/web/20221225083112/https://xvzftube.xyz/posts/pandas_killers/#mlr%3A-the-scientist)
 
 # More documentation links
 
@@ -129,7 +171,7 @@ and expect it to work.
 # Community
 
 [![GitHub stars](https://img.shields.io/github/stars/johnkerl/miller.svg?label=GitHub%20stars)](https://github.com/johnkerl/miller/stargazers)
-[![Homebrew downloads](https://badges.weareopensource.me:/homebrew/installs/dy/miller?label=Homebrew%20downloads)](https://formulae.brew.sh/formula/miller)
+[![Homebrew downloads](https://img.shields.io/homebrew/installs/dy/miller?label=Homebrew%20downloads)](https://formulae.brew.sh/formula/miller)
 [![Conda downloads](https://anaconda.org/conda-forge/miller/badges/downloads.svg?label=Conda%20downloads)](https://anaconda.org/conda-forge/miller)
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
 [![All Contributors](https://img.shields.io/badge/all_contributors-41-orange.svg?style=flat-square)](#contributors-)
@@ -196,7 +238,7 @@ and expect it to work.
 
 ## Contributors ✨
 
-Thanks to all the fine people who help make Miller better ([emoji key](https://allcontributors.org/docs/en/emoji-key)):
+Thanks to all the fine people who help make Miller better ([emoji key](https://allcontributors.org/emoji-key)):
 
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
@@ -223,10 +265,10 @@ Thanks to all the fine people who help make Miller better ([emoji key](https://a
   <tr>
     <td align="center"><a href="https://github.com/gromgit"><img src="https://avatars.githubusercontent.com/u/215702?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Adrian Ho</b></sub></a><br /><a href="#design-gromgit" title="Design">🎨</a></td>
     <td align="center"><a href="https://github.com/Zachp"><img src="https://avatars.githubusercontent.com/u/1316442?v=4?s=50" width="50px;" alt=""/><br /><sub><b>zachp</b></sub></a><br /><a href="#platform-Zachp" title="Packaging/porting to new platform">📦</a></td>
-    <td align="center"><a href="https://dsel.net/"><img src="https://avatars.githubusercontent.com/u/921669?v=4?s=50" width="50px;" alt=""/><br /><sub><b>David Selassie</b></sub></a><br /><a href="#ideas-davidselassie" title="Ideas, Planning, & Feedback">🤔</a></td>
+    <td align="center"><a href="https://github.com/davidselassie"><img src="https://avatars.githubusercontent.com/u/921669?v=4?s=50" width="50px;" alt=""/><br /><sub><b>David Selassie</b></sub></a><br /><a href="#ideas-davidselassie" title="Ideas, Planning, & Feedback">🤔</a></td>
     <td align="center"><a href="http://www.joelparkerhenderson.com/"><img src="https://avatars.githubusercontent.com/u/27145?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Joel Parker Henderson</b></sub></a><br /><a href="#ideas-joelparkerhenderson" title="Ideas, Planning, & Feedback">🤔</a></td>
     <td align="center"><a href="https://github.com/divtiply"><img src="https://avatars.githubusercontent.com/u/5359679?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Michel Ace</b></sub></a><br /><a href="#ideas-divtiply" title="Ideas, Planning, & Feedback">🤔</a></td>
-    <td align="center"><a href="http://fuco1.github.io/sitemap.html"><img src="https://avatars.githubusercontent.com/u/2664959?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Matus Goljer</b></sub></a><br /><a href="#ideas-Fuco1" title="Ideas, Planning, & Feedback">🤔</a></td>
+    <td align="center"><a href="https://fuco1.github.io/"><img src="https://avatars.githubusercontent.com/u/2664959?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Matus Goljer</b></sub></a><br /><a href="#ideas-Fuco1" title="Ideas, Planning, & Feedback">🤔</a></td>
     <td align="center"><a href="https://github.com/terorie"><img src="https://avatars.githubusercontent.com/u/21371810?v=4?s=50" width="50px;" alt=""/><br /><sub><b>Richard Patel</b></sub></a><br /><a href="#platform-terorie" title="Packaging/porting to new platform">📦</a></td>
   </tr>
   <tr>

@@ -22,7 +22,8 @@ type RecordReaderREC struct {
 	readerOptions   *cli.TReaderOptions
 	recordsPerBatch int64 // distinct from readerOptions.RecordsPerBatch for join/repl
 	// recordArena batch-allocates field entries/values; reset per getRecordBatch.
-	recordArena *mlrval.RecordArena
+	recordArena  *mlrval.RecordArena
+	errorTracker *inputErrorTracker
 
 	// Note: recutils uses blank lines to delimit records, not a
 	// configurable IRS; and ": " to delimit fields, not a configurable IPS.
@@ -46,6 +47,7 @@ func (reader *RecordReaderREC) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -54,7 +56,7 @@ func (reader *RecordReaderREC) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -67,14 +69,20 @@ func (reader *RecordReaderREC) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
+					if reader.errorTracker.shouldStop() {
+						break
+					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -86,6 +94,9 @@ func (reader *RecordReaderREC) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -95,8 +106,13 @@ func (reader *RecordReaderREC) processHandle(
 	lineReader := NewLineReader(handle, "\n")
 
 	stanzasChannel := make(chan []*tStanza, recordsPerBatch)
-	go channelizedStanzaScanner(lineReader, reader.readerOptions, stanzasChannel, downstreamDoneChannel,
-		recordsPerBatch)
+	scannerStop := make(chan struct{})
+	scannerDone := make(chan struct{})
+	go func() {
+		defer close(scannerDone)
+		channelizedStanzaScanner(lineReader, reader.readerOptions, stanzasChannel, downstreamDoneChannel,
+			scannerStop, recordsPerBatch)
+	}()
 
 	for {
 		recordsAndContexts, eof := reader.getRecordBatch(stanzasChannel, context, errorChannel)
@@ -107,6 +123,8 @@ func (reader *RecordReaderREC) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
+	<-scannerDone
 }
 
 func (reader *RecordReaderREC) getRecordBatch(
@@ -137,8 +155,10 @@ func (reader *RecordReaderREC) getRecordBatch(
 		if len(stanza.dataLines) > 0 {
 			record, err := reader.recordFromRECLines(stanza.dataLines)
 			if err != nil {
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 			context.UpdateForInputRecord()
 			recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
@@ -168,7 +188,6 @@ func (reader *RecordReaderREC) recordFromRECLines(
 	stanza []string,
 ) (*mlrval.Mlrmap, error) {
 	record := reader.recordArena.NewRecord()
-	dedupeFieldNames := reader.readerOptions.DedupeFieldNames
 
 	joinedLines := joinRECBackslashContinuations(stanza)
 
@@ -178,7 +197,20 @@ func (reader *RecordReaderREC) recordFromRECLines(
 	}
 
 	for _, field := range fields {
-		reader.recordArena.PutDeferred(record, field.key, field.value, dedupeFieldNames)
+		if !reader.readerOptions.RecutilsArrays {
+			reader.recordArena.PutDeferred(record, field.key, field.value, reader.readerOptions.DedupeFieldNames)
+			continue
+		}
+		values := record.Get(field.key)
+		if values == nil {
+			reader.recordArena.PutDeferredNew(record, field.key, field.value)
+			continue
+		}
+		if !values.IsArray() {
+			values = mlrval.FromSingletonArray(values)
+			record.PutReference(field.key, values)
+		}
+		values.ArrayAppend(mlrval.FromDeferredType(field.value))
 	}
 
 	return record, nil

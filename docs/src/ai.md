@@ -22,6 +22,9 @@ an **agent skill** and **MCP**. Either one works -- not sure which? Start with t
 This page covers essential setup, and an example session. For more on agent skills, see [The Miller
 Agent Skill](agent-skill.md); for more on MCP, see [The Miller MCP server](mcp-server.md).
 
+Agents that read documentation directly can start from Miller's [llms.txt](llms.txt), which
+summarizes the syntax agents most often get wrong and links to the main reference pages.
+
 ## Quick start
 
 First, you need to **install Miller 6.20 or newer** (see [Installing Miller](installing-miller.md)).

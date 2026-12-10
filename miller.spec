@@ -1,6 +1,6 @@
 Summary: Name-indexed data processing tool
 Name: miller
-Version: 6.20.2
+Version: 6.24.0
 Release: 1%{?dist}
 License: BSD
 Source: https://github.com/johnkerl/miller/releases/download/%{version}/miller-%{version}.tar.gz
@@ -36,6 +36,21 @@ make install
 %{_mandir}/man1/mlr.1*
 
 %changelog
+* Sat Dec 5 2026 John Kerl <kerl.john.r@gmail.com> - 6.24.0-1
+- 6.24.0 release
+
+* Sat Nov 28 2026 John Kerl <kerl.john.r@gmail.com> - 6.23.1-1
+- 6.23.1 release
+
+* Sun Nov 22 2026 John Kerl <kerl.john.r@gmail.com> - 6.23.0-1
+- 6.23.0 release
+
+* Fri Sep 25 2026 John Kerl <kerl.john.r@gmail.com> - 6.22.0-1
+- 6.22.0 release
+
+* Mon Aug 10 2026 John Kerl <kerl.john.r@gmail.com> - 6.21.0-1
+- 6.21.0 release
+
 * Sat Jul 4 2026 John Kerl <kerl.john.r@gmail.com> - 6.20.2-1
 - 6.20.2 release
 
