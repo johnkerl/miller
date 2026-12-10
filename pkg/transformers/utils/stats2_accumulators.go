@@ -129,8 +129,13 @@ func (fac *Stats2AccumulatorFactory) Make(
 	return nil
 }
 
+// The accumulators below sum products of each x and y minus the first ones, as
+// the stats1 moment accumulators do: without the shift, the sums for values
+// like epoch seconds lose all their precision.
 type Stats2LinRegOLSAccumulator struct {
 	count              int64
+	x0                 float64
+	y0                 float64
 	sumx               float64
 	sumy               float64
 	sumx2              float64
@@ -171,6 +176,11 @@ func (acc *Stats2LinRegOLSAccumulator) Ingest(
 	x float64,
 	y float64,
 ) {
+	if acc.count == 0 {
+		acc.x0, acc.y0 = x, y
+	}
+	x -= acc.x0
+	y -= acc.y0
 	acc.count++
 	acc.sumx += x
 	acc.sumy += y
@@ -189,6 +199,7 @@ func (acc *Stats2LinRegOLSAccumulator) Populate(
 	} else {
 
 		m, b := lib.GetLinearRegressionOLS(acc.count, acc.sumx, acc.sumx2, acc.sumxy, acc.sumy)
+		b += acc.y0 - m*acc.x0
 
 		outrec.PutReference(acc.mOutputFieldName, mlrval.FromFloat(m))
 		outrec.PutReference(acc.bOutputFieldName, mlrval.FromFloat(b))
@@ -209,6 +220,7 @@ func (acc *Stats2LinRegOLSAccumulator) Fit(
 		// * Then for all 10,000 records we compute y = m*x + b
 		// The fitReady flag keeps us from recomputing the linear fit 10,000 times
 		acc.m, acc.b = lib.GetLinearRegressionOLS(acc.count, acc.sumx, acc.sumx2, acc.sumxy, acc.sumy)
+		acc.b += acc.y0 - acc.m*acc.x0
 		acc.fitReady = true
 	}
 
@@ -308,6 +320,8 @@ func (acc *Stats2LogiRegAccumulator) Fit(
 
 type Stats2R2Accumulator struct {
 	count             int
+	x0                float64
+	y0                float64
 	sumx              float64
 	sumy              float64
 	sumx2             float64
@@ -338,6 +352,11 @@ func (acc *Stats2R2Accumulator) Ingest(
 	x float64,
 	y float64,
 ) {
+	if acc.count == 0 {
+		acc.x0, acc.y0 = x, y
+	}
+	x -= acc.x0
+	y -= acc.y0
 	acc.count++
 	acc.sumx += x
 	acc.sumy += y
@@ -391,6 +410,8 @@ const (
 
 type Stats2CorrCovAccumulator struct {
 	count int64
+	x0    float64
+	y0    float64
 	sumx  float64
 	sumy  float64
 	sumx2 float64
@@ -477,6 +498,11 @@ func (acc *Stats2CorrCovAccumulator) Ingest(
 	x float64,
 	y float64,
 ) {
+	if acc.count == 0 {
+		acc.x0, acc.y0 = x, y
+	}
+	x -= acc.x0
+	y -= acc.y0
 	acc.count++
 	acc.sumx += x
 	acc.sumy += y
@@ -557,8 +583,8 @@ func (acc *Stats2CorrCovAccumulator) Populate(
 
 			l1, l2, v1, v2 := lib.GetRealSymmetricEigensystem(Q)
 
-			xMean := acc.sumx / float64(acc.count)
-			yMean := acc.sumy / float64(acc.count)
+			xMean := acc.sumx/float64(acc.count) + acc.x0
+			yMean := acc.sumy/float64(acc.count) + acc.y0
 			m, b, q := lib.GetLinearRegressionPCA(l1, l2, v1, v2, xMean, yMean)
 
 			outrec.PutReference(keym, mlrval.FromFloat(m))
@@ -613,8 +639,8 @@ func (acc *Stats2CorrCovAccumulator) Fit(
 
 		l1, l2, v1, v2 := lib.GetRealSymmetricEigensystem(Q)
 
-		xMean := acc.sumx / float64(acc.count)
-		yMean := acc.sumy / float64(acc.count)
+		xMean := acc.sumx/float64(acc.count) + acc.x0
+		yMean := acc.sumy/float64(acc.count) + acc.y0
 		acc.m, acc.b, acc.q = lib.GetLinearRegressionPCA(l1, l2, v1, v2, xMean, yMean)
 
 		acc.fitReady = true
