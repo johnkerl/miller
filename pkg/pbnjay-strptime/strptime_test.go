@@ -390,3 +390,35 @@ func TestWhitespaceDirectiveFieldBoundaries(t *testing.T) {
 		})
 	}
 }
+
+func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, format string
+		wantNanos           int64
+	}{
+		{"literal after %S", "1970-01-01 00:00:01.5Z", "%Y-%m-%d %H:%M:%SZ", 1500000000},
+		{"%S at end", "1970-01-01 00:00:01.5", "%Y-%m-%d %H:%M:%S", 1500000000},
+		{"%T at end", "1970-01-01T00:00:01.25", "%FT%T", 1250000000},
+		{"%S at end, nine digits", "1970-01-01 00:00:01.123456789", "%Y-%m-%d %H:%M:%S", 1123456789},
+		{"%S at end, before epoch", "1969-12-31 23:59:58.5", "%Y-%m-%d %H:%M:%S", -1500000000},
+		{"%S before %z", "1970-01-01 01:00:01.5+0100", "%Y-%m-%d %H:%M:%S%z", 1500000000},
+		{"%S before whitespace directive", "1970-01-01 00:00:01.5\t+0000", "%Y-%m-%d %H:%M:%S%t%z", 1500000000},
+		{"%S at end, no fraction", "1970-01-01 00:00:01", "%Y-%m-%d %H:%M:%S", 1000000000},
+		{"%S.%f at end", "1970-01-01 00:00:01.5", "%Y-%m-%d %H:%M:%S.%f", 1500000000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Parse(tc.input, tc.format)
+			require.NoError(t, err)
+			assert.Equal(t, time.Unix(0, tc.wantNanos).UTC(), got.UTC())
+		})
+	}
+
+	for _, input := range []string{
+		"1970-01-01 00:00:01.",
+		"1970-01-01 00:00:01.5x",
+		"1970-01-01 00:00:01x5",
+	} {
+		_, err := Parse(input, "%Y-%m-%d %H:%M:%S")
+		assert.Error(t, err, "input %q", input)
+	}
+}

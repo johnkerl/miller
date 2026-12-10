@@ -411,7 +411,7 @@ For historical reasons, Miller's `strftime` and `strptime` use different format 
 1970-01-02 10:17:36.7
 1970-01-02 10:17:36.789
 1970-01-02 10:17:36.789000
-(error)
+123456.789
 123456.789
 </pre>
 

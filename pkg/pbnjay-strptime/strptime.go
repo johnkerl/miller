@@ -385,6 +385,13 @@ func strptime_tz(
 							sil = boundary
 						}
 					}
+					// %S accepts fractional seconds when a literal follows it, since the
+					// whole field goes to time.Parse. Do the same when nothing follows it.
+					nextIsFrac := partsIndex+1 < nparts &&
+						strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
+					if formatCode == 'S' && sil == want && !nextIsFrac {
+						sil += fracSecondsLen(strptimeInput[inputIdx+sil:])
+					}
 				}
 			}
 
@@ -534,6 +541,19 @@ func parseFracLen(s string) (length int, hasDigits bool) {
 		digits++
 	}
 	return n, digits > 0
+}
+
+// fracSecondsLen returns the byte length of a '.' followed by one or more digits at
+// the start of s, or 0 if s does not start with one.
+func fracSecondsLen(s string) int {
+	n := 1
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	if n == 1 || s[0] != '.' {
+		return 0
+	}
+	return n
 }
 
 // spacePaddedNumberLen returns the width of one or two digits with optional space
