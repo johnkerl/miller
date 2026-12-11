@@ -2689,6 +2689,63 @@ Options:
 -h|--help Show this message.
 </pre>
 
+## paste
+
+<pre class="pre-highlight-in-pair">
+<b>mlr paste --help</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Usage: mlr paste [options]
+Combines records from the main input with records from the files given with -f,
+side by side, like the system "paste" command but for record streams: the Nth
+main-input record gets the fields of the Nth record of each -f file.
+If a field name is present in more than one input, the value from the later input
+wins (the main input first, then the -f files in the order given), and the field
+keeps its original position. Use "rename" or "reorder" beforehand if this is not
+what you want.
+If the inputs have different numbers of records, the output has as many records
+as the longest input: records from the shorter inputs are simply absent from the
+trailing output records. Since Miller needs all -f files up front, they are
+loaded into memory in full.
+Options:
+-f {filename} File whose records are to be pasted alongside the main input. May
+              be given more than once; files are pasted in the order given.
+-h|--help     Show this message.
+File-format options default to those for the main input, but may be overridden
+for the -f files as with "mlr join": -i {format name}, --icsv, --ijson, etc.,
+--ifs, --ips, --irs, --repifs, --implicit-csv-header, and so on. Please see
+"mlr join --help" and "mlr --help" for more information.
+Example: mlr --icsv --opprint paste -f b.csv -f c.csv a.csv
+</pre>
+
+For example, with these two files:
+
+<pre class="pre-highlight-in-pair">
+<b>cat data/paste-left.csv</b>
+<b>cat data/paste-right.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id,name
+1,alice
+2,bob
+3,carol
+score,name
+10,ALICE
+20,BOB
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint paste -f data/paste-right.csv data/paste-left.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id name  score
+1  ALICE 10
+2  BOB   20
+
+id name
+3  carol
+</pre>
+
 ## put
 
 <pre class="pre-highlight-in-pair">
