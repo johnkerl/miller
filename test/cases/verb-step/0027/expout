@@ -2,14 +2,14 @@ a   b   i x          y          x_delta    x_shift_lag_2 x_shift_lead_2
 pan pan 1 0.34679014 0.72680286 0          -             0.20460331
 eks pan 2 0.75867996 0.52215111 0.41188982 -             0.38139939
 
-aaa b   i x          y
-wye wye 3 0.20460331 0.33831853
+aaa b   i x          y          x_delta     x_shift_lag_2
+wye wye 3 0.20460331 0.33831853 -0.55407666 0.34679014
 
-a   bbb i x          y          x_delta x_shift_lag_2 x_shift_lead_2
-eks wye 4 0.38139939 0.13418874 0       0.75867996    0.52712616
+a   bbb i x          y          x_delta    x_shift_lag_2 x_shift_lead_2
+eks wye 4 0.38139939 0.13418874 0.17679609 0.75867996    0.52712616
 
-a   b   i xxx        y          x_shift_lag_2 x_shift_lead_2
-wye pan 5 0.57328892 0.86362447 -             0.61178406
+a   b   i xxx        y
+wye pan 5 0.57328892 0.86362447
 
 a   b   i x          y          x_delta x_shift_lag_2 x_shift_lead_2
 zee pan 6 0.52712616 0.49322129 0       0.38139939    0.59855401
