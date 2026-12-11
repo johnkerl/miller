@@ -2,6 +2,7 @@ package bifs
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -585,9 +586,21 @@ func bif_strptime_unary_aux(input1, input2 *mlrval.Mlrval, doLocal, produceNanos
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
 	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
+}
+
+var minUnixNanoTime = time.Unix(0, math.MinInt64)
+var maxUnixNanoTime = time.Unix(0, math.MaxInt64)
+
+// unixNanoOrError returns t as integer nanoseconds since the epoch, or an error when t is too far from the
+// epoch for int64 nanoseconds (before 1677-09-21 or after 2262-04-11), where t.UnixNano() would wrap around.
+func unixNanoOrError(t time.Time) *mlrval.Mlrval {
+	if t.Before(minUnixNanoTime) || t.After(maxUnixNanoTime) {
+		return mlrval.FromError(fmt.Errorf("time %s is outside the int64 nanosecond range", t.Format(time.RFC3339Nano)))
+	}
+	return mlrval.FromInt(t.UnixNano())
 }
 
 // Argument 1 is formatted date string like "2021-03-04T02:59:50Z".
@@ -638,7 +651,7 @@ func bif_strptime_binary_aux(input1, input2 *mlrval.Mlrval, doLocal, produceNano
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
 	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
 }
@@ -685,7 +698,7 @@ func bif_strptime_local_ternary_aux(input1, input2, input3 *mlrval.Mlrval, produ
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
 	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
 }
