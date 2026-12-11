@@ -198,5 +198,11 @@ func UTF8Strlen(s string) int64 {
 // output. Note: zero-width-joiner emoji sequences and ambiguous-width characters
 // remain terminal-dependent.
 func DisplayWidth(s string) int {
-	return uniseg.StringWidth(s)
+	// Printable ASCII takes one column per byte, so most fields need no grapheme walk.
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return uniseg.StringWidth(s)
+		}
+	}
+	return len(s)
 }
