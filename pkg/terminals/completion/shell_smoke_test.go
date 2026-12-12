@@ -216,6 +216,11 @@ func TestBashShim(t *testing.T) {
 		containsAll(t, got, []string{"mean", "meaneb", "median"})
 	})
 
+	t.Run("complete after a comma in a verb enum", func(t *testing.T) {
+		got := runBashCompletion(t, scriptPath, mlrBin, "", []string{"mlr", "stats1", "-a", "sum,me"}, 3)
+		containsAll(t, got, []string{"sum,mean", "sum,meaneb", "sum,median"})
+	})
+
 	t.Run("then plus files inside verb", func(t *testing.T) {
 		dataDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dataDir, "gamma.csv"), nil, 0o644); err != nil {
