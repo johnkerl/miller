@@ -138,8 +138,8 @@ func Complete(words []string, cword int) Result {
 			if values := cli.FlagValueCandidates(ctx.flag); values != nil {
 				return Result{DirectiveCandidates, filterByPrefix(values, cur)}
 			}
-		} else if values := verbFlagValueCandidates(ctx.verb, ctx.flag); len(values) > 0 {
-			return Result{DirectiveCandidates, filterByPrefix(values, cur)}
+		} else if values, known := verbFlagValueCandidates(ctx.verb, ctx.flag, cur); known {
+			return Result{DirectiveCandidates, values}
 		}
 		return Result{DirectiveFiles, nil}
 
