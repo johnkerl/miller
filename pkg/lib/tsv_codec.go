@@ -52,7 +52,7 @@ func TSVDecodeField(input string) string {
 // TSVEncodeField is for the TSV record-writer.
 func TSVEncodeField(input string) string {
 	// Most fields have nothing to escape; return them without a copy.
-	if strings.IndexAny(input, "\\\n\r\t") < 0 {
+	if !strings.ContainsAny(input, "\\\n\r\t") {
 		return input
 	}
 	var buffer bytes.Buffer
