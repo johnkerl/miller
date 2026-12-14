@@ -361,6 +361,43 @@ func TestFlagValueCompletion(t *testing.T) {
 			mustHave: []string{"p25", "p75"},
 		},
 		{
+			name:     "stats1 completes the second accumulator",
+			words:    []string{"mlr", "stats1", "-a", "sum,me"},
+			wantDir:  DirectiveCandidates,
+			mustHave: []string{"sum,mean", "sum,median"},
+			mustLack: []string{"mean", "sum,count"},
+		},
+		{
+			name:     "stats2 keeps preceding disambiguated accumulators",
+			words:    []string{"mlr", "stats2", "-a", "r2,corr,co"},
+			wantDir:  DirectiveCandidates,
+			mustHave: []string{"r2,corr,cov", "r2,corr,covx"},
+		},
+		{
+			name:     "step accepts a preceding parameterized value",
+			words:    []string{"mlr", "step", "-a", "slwin_7_2,sh"},
+			wantDir:  DirectiveCandidates,
+			mustHave: []string{"slwin_7_2,shift_lag"},
+		},
+		{
+			name:     "summary excludes values after a trailing comma",
+			words:    []string{"mlr", "summary", "-x", "median,"},
+			wantDir:  DirectiveCandidates,
+			mustHave: []string{"median,count"},
+		},
+		{
+			name:     "trailing comma does not mutate summary metadata",
+			words:    []string{"mlr", "summary", "-x", "co"},
+			wantDir:  DirectiveCandidates,
+			mustHave: []string{"count"},
+			mustLack: []string{"median,count"},
+		},
+		{
+			name:    "non-enum field list keeps filename fallback",
+			words:   []string{"mlr", "stats1", "-f", "price,c"},
+			wantDir: DirectiveFiles,
+		},
+		{
 			name:    "non-enum flag --ofmt falls back to files",
 			words:   []string{"mlr", "--ofmt", ""},
 			wantDir: DirectiveFiles,

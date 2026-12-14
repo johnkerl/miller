@@ -156,6 +156,14 @@ mlr stats1 -a me<b>TAB</b>
 mean   meaneb   median
 </pre>
 
+For an option that takes a comma-separated list, completion keeps the values
+you already typed and matches the last value in the list:
+
+<pre class="pre-non-highlight-non-pair">
+mlr stats1 -a sum,me<b>TAB</b>
+sum,mean   sum,meaneb   sum,median
+</pre>
+
 ## Generating the scripts
 
 The `mlr completion` command prints the scripts, and `mlr completion --help`
