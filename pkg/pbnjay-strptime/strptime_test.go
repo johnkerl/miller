@@ -422,3 +422,43 @@ func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
 		assert.Error(t, err, "input %q", input)
 	}
 }
+
+func TestNumericWeekdays(t *testing.T) {
+	cases := []struct {
+		input  string
+		format string
+		date   string
+	}{
+		{"0 1970-01-04", "%w %F", "1970-01-04"},
+		{"7 1970-01-04", "%u %F", "1970-01-04"},
+		{"1970-01-05 1", "%F %u", "1970-01-05"},
+		{"19700105105", "%Y%m%d%w%M", "1970-01-05"},
+		{"619700103", "%w%Y%m%d", "1970-01-03"},
+		{"4\t1970-01-01", "%w%t%F", "1970-01-01"},
+		{"1970-01-04(0)", "%F(%w)", "1970-01-04"},
+	}
+	for _, c := range cases {
+		t.Run(c.format+"/"+c.input, func(t *testing.T) {
+			require.NoError(t, Check(c.format))
+			parsed, err := Parse(c.input, c.format)
+			require.NoError(t, err)
+			assert.Equal(t, c.date, parsed.Format(time.DateOnly))
+			if c.input == "19700105105" {
+				assert.Equal(t, 5, parsed.Minute())
+			}
+		})
+	}
+	for _, c := range []struct{ input, format string }{
+		{"1970-01-04 0", "%F %u"},
+		{"1970-01-04 7", "%F %w"},
+		{"1970-01-04 07", "%F %u"},
+		{"1970-01-04 x", "%F %u"},
+		{"1970-01-04", "%F%w"},
+		{"1970-01-04(0]", "%F(%w)"},
+	} {
+		t.Run("invalid/"+c.format+"/"+c.input, func(t *testing.T) {
+			_, err := Parse(c.input, c.format)
+			require.ErrorIs(t, err, ErrFormatMismatch)
+		})
+	}
+}
