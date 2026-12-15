@@ -267,12 +267,16 @@ Available format strings for `strptime`:
 | `%S` |  Second as a zero-padded decimal number. |
 | `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
+| `%u` |  Numeric weekday, Monday (1) through Sunday (7). |
+| `%w` |  Numeric weekday, Sunday (0) through Saturday (6). |
 | `%x` |  Equivalent to `%m/%d/%y`. |
 | `%X` |  Equivalent to `%H:%M:%S`. |
 | `%y` |  Year without century as a zero-padded decimal number. |
 | `%Y` |  Year with century as a decimal number. |
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
+
+Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
 
 Examples:
 
