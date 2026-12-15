@@ -267,7 +267,13 @@ func strptime_tz(
 		dotOptional := strings.HasSuffix(partBetweenPercentSigns, ".") && partsIndex+1 < nparts &&
 			strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
 		// Now sil becomes the offset of this part within the strptime-style input.
-		if formatCode == 'A' || formatCode == 'B' {
+		if formatCode == 'u' || formatCode == 'w' {
+			remaining := strptimeInput[inputIdx:]
+			if len(remaining) == 0 || !strings.HasPrefix(remaining[1:], partBetweenPercentSigns[1:]) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			sil = 1
+		} else if formatCode == 'A' || formatCode == 'B' {
 			remaining := strptimeInput[inputIdx:]
 			if formatCode == 'A' {
 				sil = fullNameLen(remaining, time.Sunday, time.Saturday)
@@ -427,6 +433,20 @@ func strptime_tz(
 					}
 				}
 				// sil==0: no fraction, add nothing
+			} else if formatCode == 'u' || formatCode == 'w' {
+				// Match Go's weekday-name behavior: parse it, but derive the date
+				// from the calendar fields rather than the weekday.
+				digit := strptimeInput[inputIdx]
+				if formatCode == 'u' {
+					if digit < '1' || digit > '7' {
+						return time.Time{}, ErrFormatMismatch
+					}
+				} else if digit < '0' || digit > '6' {
+					return time.Time{}, ErrFormatMismatch
+				}
+				day := time.Weekday((digit - '0') % 7)
+				goLibTemplate += templateComponent + sep
+				goLibInput += day.String()[:3] + sep
 			} else if formatCode == 'p' {
 				goLibTemplate += templateComponent + sep
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
@@ -620,6 +640,8 @@ var (
 		'M': "04",
 		'p': "PM",
 		'S': "05",
+		'u': "Mon",
+		'w': "Mon",
 		'y': "06",
 		'Y': "2006",
 		'z': "-0700",
