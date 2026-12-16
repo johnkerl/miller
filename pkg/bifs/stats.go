@@ -26,6 +26,12 @@ import (
 func BIF_finalize_variance(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
 	sum, isNumber := msum.GetNumericToFloatValue()
 	lib.InternalCodingErrorIf(!isNumber)
 	sum2, isNumber := msum2.GetNumericToFloatValue()
@@ -46,7 +52,7 @@ func BIF_finalize_variance(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 
 func BIF_finalize_stddev(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	mvar := BIF_finalize_variance(mn, msum, msum2)
-	if mvar.IsVoid() {
+	if mvar.IsVoid() || mvar.IsError() {
 		return mvar
 	}
 	return BIF_sqrt(mvar)
@@ -54,7 +60,7 @@ func BIF_finalize_stddev(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 
 func BIF_finalize_mean_eb(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	mvar := BIF_finalize_variance(mn, msum, msum2)
-	if mvar.IsVoid() {
+	if mvar.IsVoid() || mvar.IsError() {
 		return mvar
 	}
 	return BIF_sqrt(BIF_divide(mvar, mn))
@@ -85,6 +91,15 @@ func BIF_finalize_mean_eb(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 func BIF_finalize_skewness(mn, msum, msum2, msum3 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
+	if msum3.IsError() {
+		return msum3
+	}
 	if n < 2 {
 		return mlrval.VOID
 	}
@@ -121,6 +136,18 @@ func BIF_finalize_skewness(mn, msum, msum2, msum3 *mlrval.Mlrval) *mlrval.Mlrval
 func BIF_finalize_kurtosis(mn, msum, msum2, msum3, msum4 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
+	if msum3.IsError() {
+		return msum3
+	}
+	if msum4.IsError() {
+		return msum4
+	}
 	if n < 2 {
 		return mlrval.VOID
 	}
