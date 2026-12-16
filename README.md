@@ -66,7 +66,9 @@ In the above image you can see how Miller embraces the common themes of
 key-value-pair data in a variety of data formats.
 
 # Installing
+
 There's a good chance you can get Miller pre-built for your system:
+
 [![Ubuntu](https://img.shields.io/badge/distros-ubuntu-db4923.svg)](https://launchpad.net/ubuntu/+source/miller)
 [![Ubuntu 16.04 LTS](https://img.shields.io/badge/distros-ubuntu1604lts-db4923.svg)](https://launchpad.net/ubuntu/xenial/+package/miller)
 [![Fedora](https://img.shields.io/badge/distros-fedora-173b70.svg)](https://packages.fedoraproject.org/pkgs/miller/miller/)
@@ -150,6 +152,7 @@ and expect it to work.
 
 * [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min)
 * [Miller and AI](https://miller.readthedocs.io/en/main/ai/): the Miller agent skill, MCP server, and [llms.txt](https://miller.readthedocs.io/en/main/llms.txt) <!-- TODO: main -> latest after the next release -->
+* [Fast CSV Transforms, Aggregations and JSON Export with Miller: an online lab](https://kilnvm.dev/lab/miller-csv-json-wrangling-lab)
 * [A Guide To Command-Line Data Manipulation](https://www.smashingmagazine.com/2022/12/guide-command-line-data-manipulation-cli-miller)
 * [A quick tutorial on Miller](https://www.ict4g.net/adolfo/notes/data-analysis/miller-quick-tutorial.html)
 * [Miller Exercises](https://github.com/GuilloteauQ/miller-exercises)
