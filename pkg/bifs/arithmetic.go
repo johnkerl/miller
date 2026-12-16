@@ -592,14 +592,8 @@ func modulus_i_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 
 	// Pythonic division, not C division.
 	m := a % b
-	if a >= 0 {
-		if b < 0 {
-			m += b
-		}
-	} else {
-		if b >= 0 {
-			m += b
-		}
+	if m != 0 && (m < 0) != (b < 0) {
+		m += b
 	}
 
 	return mlrval.FromInt(m)
