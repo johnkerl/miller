@@ -103,7 +103,7 @@ func (reader *RecordReaderREC) processHandle(
 	// recutils records are blank-line-delimited stanzas, same boundary
 	// logic as XTAB; RS is fixed at "\n" (unlike XTAB, it's not
 	// configurable via IFS).
-	lineReader := NewLineReader(handle, "\n")
+	lineReader := NewLineReader(NewBOMStrippingReader(handle), "\n")
 
 	stanzasChannel := make(chan []*tStanza, recordsPerBatch)
 	scannerStop := make(chan struct{})
