@@ -1,0 +1,1 @@
+mlr -n put 'end { for (c in [[1, "a"], ["a"], [1, true], {"a": 1, "b": "x"}]) { print variance(c), stddev(c), meaneb(c), skewness(c), kurtosis(c) } }'
