@@ -456,27 +456,17 @@ to files.
 
 Keep in mind that out-of-stream variables are a nested, multi-level [map](reference-main-maps.md) (directly viewable as JSON using `dump`), while Miller record values are as well during processing -- but records may be flattened down for output to tabular formats. See the page [Flatten/unflatten: JSON vs. tabular formats](flatten-unflatten.md) for more information.
 
-* You can use `emit1` to emit any map-valued expression, including `$*`, map-valued out-of-stream variables, the entire out-of-stream-variable collection `@*`, map-valued local variables, map literals, or map-valued function return values.
-* For `emit`, `emitp`, and `emitf`, you can emit map-valued local variables, map-valued field attributes (with `$`), map-valued out-of-stream variables (with `@`), `$*`, `@*`, map literals (with outermost `{...}`), or map-valued function return values (e.g. `emit f($a, $b)`).
+* `emit1` inserts one record from a map-valued expression.
+* `emit` and `emitp` also accept map-valued function results and map literals.
+  For example, `emit mapexcept($*, "a")` emits the current record without
+  the `a` field. `emitp` preserves an outer name when there is one, so
+  `emitp mapexcept($*, "a")` emits a field named `mapexcept` containing the
+  resulting map.
+* `emitf` puts named values side by side as fields of one record. Pass fields
+  or named variables, not a bare function call, map literal, `$*`, or `@*`.
 
-The reason for this is partly historical and partly technical. As we'll see below, you can do lots of syntactical things with `emit`, `emitp`, and `emitf`, including printing them side-by-side, indexing them, redirecting the output to files, etc. What this means syntactically is that Miller's parser needs to handle all sorts of commas, parentheses, and so on:
-
-<pre class="pre-non-highlight-non-pair">
-  emitf @count, @sum
-  emit @sum, "a", "b"
-  emitp (@count, @sum),"a","b"}
-  # etc
-</pre>
-
-When we try to allow `emitf`/`emit`/`emitp` to handle arbitrary map-valued expressions, like `mapexcept($*, mymap)` and so on, this inserts more syntactic complexity in terms of commas, parentheses, and so on. The technical term is _LR-1 shift-reduce conflicts_, but we can think of this in terms of the parser being unable to efficiently disambiguate all the punctuational opportunities.
-
-So, `emit1` can handle syntactic richness in the one thing being emitted;
-`emitf`, `emit`, and `emitp` can handle syntactic richness in the side-by-side
-placement, indexing, and redirection.
-
-(Mnemonic: If all you want is to insert a new record into the record stream, `emit1` is probably the _one_ you want.)
-
-What this means is that if you want to emit an expression that evaluates to a map, you can do it quite simply:
+If all you want is to insert a new record from a map, `emit1` is probably
+the _one_ you want:
 
 <pre class="pre-highlight-in-pair">
 <b>mlr --c2p --from example.csv put -q '</b>
@@ -497,26 +487,30 @@ id color  shape    flag  k  index quantity rate
 10 purple square   false 10 91    72.3735  8.2430
 </pre>
 
-And if you want indexing, redirects, etc., just assign to a temporary variable and use one of the other `emit` variants:
+To emit a computed value with `emitf`, assign it to a variable first. The
+variable supplies the field name:
 
 <pre class="pre-highlight-in-pair">
-<b>mlr --c2p --from example.csv put -q '</b>
-<b>  o = mapsum({"id": NR}, $*);</b>
-<b>  emit o;</b>
+<b>mlr --icsv --ojson --from example.csv head -n 1 then put -q '</b>
+<b>  indexed_record = mapsum({"id": NR}, $*);</b>
+<b>  emitf indexed_record</b>
 <b>'</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-id color  shape    flag  k  index quantity rate
-1  yellow triangle true  1  11    43.6498  9.8870
-2  red    square   true  2  15    79.2778  0.0130
-3  red    circle   true  3  16    13.8103  2.9010
-4  red    square   false 4  48    77.5542  7.4670
-5  purple triangle false 5  51    81.2290  8.5910
-6  red    square   false 6  64    77.1991  9.5310
-7  purple triangle false 7  65    80.1405  5.8240
-8  yellow circle   true  8  73    63.9785  4.2370
-9  yellow circle   true  9  87    63.5058  8.3350
-10 purple square   false 10 91    72.3735  8.2430
+[
+{
+  "indexed_record": {
+    "id": 1,
+    "color": "yellow",
+    "shape": "triangle",
+    "flag": "true",
+    "k": 1,
+    "index": 11,
+    "quantity": 43.6498,
+    "rate": 9.8870
+  }
+}
+]
 </pre>
 
 ## Emitf statements
