@@ -1,0 +1,1 @@
+mlr --icsv --opprint paste test/input/paste-left.csv
