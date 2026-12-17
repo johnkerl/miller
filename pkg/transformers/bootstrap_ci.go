@@ -232,8 +232,6 @@ func (tr *TransformerBootstrapCI) handleInputRecord(
 ) {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle,
-	// b=blue, then groupingKey is the string "circle,blue".
 	groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNameList)
 	if !ok {
 		return

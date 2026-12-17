@@ -293,8 +293,6 @@ func (tr *TransformerStats2) ingest(
 ) error {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	groupingKey, groupByFieldValues, ok := inrec.GetSelectedValuesAndJoined(tr.groupByFieldNameList)
 	if !ok {
 		return nil

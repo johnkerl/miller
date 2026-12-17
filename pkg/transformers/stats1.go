@@ -1,7 +1,6 @@
 package transformers
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -430,8 +429,6 @@ func (tr *TransformerStats1) handleInputRecordNonWindowed(
 ) {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	var groupingKey string
 	var groupByFieldValues *lib.OrderedMap[*mlrval.Mlrval] // OrderedMap[string]*mlrval.Mlrval
 	var ok bool
@@ -490,8 +487,6 @@ func (tr *TransformerStats1) handleInputRecordWindowed(
 ) {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	var groupingKey string
 	var groupByFieldValues *lib.OrderedMap[*mlrval.Mlrval] // OrderedMap[string]*mlrval.Mlrval
 	var ok bool
@@ -576,10 +571,7 @@ func (tr *TransformerStats1) buildWindowEntry(
 	return windowEntry
 }
 
-// E.g. if grouping by "a" and "b", and the current record has a=circle,
-// b=blue, then groupingKey is the string "circle,blue".  For grouping without
-// regexed group-by field names, the group-by field names/values are the same
-// on every record.
+// Without regexes, the group-by field names are the same on every record.
 func (tr *TransformerStats1) getGroupingKeyWithoutRegexes(
 	inrec *mlrval.Mlrmap,
 ) (
@@ -606,10 +598,7 @@ func (tr *TransformerStats1) buildGroupByFieldValuesWithoutRegexes(
 	return groupByFieldValues, true
 }
 
-// E.g. if grouping by "a" and "b", and the current record has a=circle,
-// b=blue, then groupingKey is the string "circle,blue".  For grouping with
-// regexed group-by field names, the group-by field names/values may or may not
-// be the same on every record.
+// With regexes, the group-by field names can vary between records.
 func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 	inrec *mlrval.Mlrmap,
 ) (
@@ -618,7 +607,7 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 	ok bool,
 ) {
 
-	var buffer bytes.Buffer
+	var key mlrval.GroupingKeyBuilder
 	groupByFieldValues = lib.NewOrderedMap[*mlrval.Mlrval]()
 	for pe := inrec.Head; pe != nil; pe = pe.Next {
 		groupByFieldName := pe.Key
@@ -631,13 +620,10 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 		tr.groupByFieldNamesForOutput.Put(groupByFieldName, true)
 
 		groupByFieldValue := pe.Value.Copy()
-		if !groupByFieldValues.IsEmpty() {
-			buffer.WriteString(",")
-		}
-		buffer.WriteString(groupByFieldValue.String())
+		key.Add(groupByFieldValue.String())
 		groupByFieldValues.Put(groupByFieldName, groupByFieldValue)
 	}
-	groupingKey = buffer.String()
+	groupingKey = key.String()
 
 	return groupingKey, groupByFieldValues, true
 }
