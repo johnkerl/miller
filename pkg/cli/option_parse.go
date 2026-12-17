@@ -64,6 +64,10 @@ func FinalizeReaderOptions(readerOptions *TReaderOptions) error {
 				return err
 			}
 			readerOptions.IFSRegex = regex
+			// Repeated whitespace is one separator, and leading/trailing
+			// whitespace (e.g. right-aligned numbers from wc or ls) is not
+			// a field, as with --ifs space --repifs.
+			readerOptions.AllowRepeatIFS = true
 		} else {
 			if allowRepeatIFS, ok := defaultAllowRepeatIFSes[readerOptions.InputFileFormat]; ok {
 				readerOptions.AllowRepeatIFS = allowRepeatIFS
