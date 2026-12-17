@@ -1,0 +1,1 @@
+mlr --csv stats1 -a sum -f value --gr '^[ab]$' test/input/composite-keys.csv

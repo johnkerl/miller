@@ -1,0 +1,1 @@
+mlr --csv count -g a,b test/input/composite-keys.csv
