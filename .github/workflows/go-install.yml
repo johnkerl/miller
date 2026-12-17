@@ -1,0 +1,120 @@
+name: Go install
+
+# The README tells users to run
+#
+#   go install github.com/johnkerl/miller/v6/cmd/mlr@latest
+#
+# That command downloads a module zip built from the repo tree, and the Go toolchain refuses to
+# build a module zip containing file names with characters such as ' ; ` or with other invalid
+# paths. A single bad file name anywhere in the tree (test fixtures included) breaks the install for
+# every user. See https://github.com/johnkerl/miller/pull/2412.
+#
+# Three checks:
+#
+# * module-zip, on every push and PR: builds the module zip from the checked-out tree, using the
+#   same golang.org/x/mod/zip code the Go toolchain and proxy use. This catches a bad file name
+#   before it is merged.
+#
+# * install-sha, on every push to main: runs the README command against the Go module proxy, at
+#   the commit that was just pushed. This is the real user path, with no custom code, and it does
+#   not have to wait for a release.
+#
+# * install-latest, weekly and on demand: runs the README command at @latest, to catch a released
+#   version that cannot be installed. This is not run on PRs since it tests the latest release, not
+#   the PR.
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # Mondays at 14:17 UTC
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+jobs:
+
+  module-zip:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version-file: go.mod
+
+    - name: Create module zip from the working tree
+      run: |
+        checker="${RUNNER_TEMP}/modzipcheck"
+        mkdir -p "${checker}"
+        cat > "${checker}/main.go" <<'EOF'
+        package main
+
+        import (
+        	"fmt"
+        	"io"
+        	"os"
+
+        	"golang.org/x/mod/module"
+        	modzip "golang.org/x/mod/zip"
+        )
+
+        func main() {
+        	dir, path := os.Args[1], os.Args[2]
+        	m := module.Version{Path: path, Version: "v6.0.0"}
+        	if err := modzip.CreateFromDir(io.Discard, m, dir); err != nil {
+        		fmt.Fprintln(os.Stderr, err)
+        		os.Exit(1)
+        	}
+        	fmt.Println("module zip OK for", path)
+        }
+        EOF
+        (cd "${checker}" && go mod init modzipcheck && go get golang.org/x/mod@v0.44.0 && go build -o modzipcheck .)
+        "${checker}/modzipcheck" "${GITHUB_WORKSPACE}" "$(go list -m)"
+
+  install-sha:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+    # No checkout: this installs from the module proxy, as a user would, at the pushed commit.
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: stable
+
+    - name: go install at the pushed commit
+      run: go install "github.com/johnkerl/miller/v6/cmd/mlr@${GITHUB_SHA}"
+
+    - name: Run the installed mlr
+      run: |
+        "$(go env GOPATH)/bin/mlr" --version
+        "$(go env GOPATH)/bin/mlr" -n put 'end { print 1 + 2 }'
+
+  install-latest:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+    # No checkout: this installs from the module proxy, as a user would.
+    - name: Set up Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      with:
+        go-version: stable
+
+    - name: go install
+      run: go install github.com/johnkerl/miller/v6/cmd/mlr@latest
+
+    - name: Run the installed mlr
+      shell: bash
+      run: |
+        "$(go env GOPATH)/bin/mlr" --version
+        "$(go env GOPATH)/bin/mlr" -n put 'end { print 1 + 2 }'
