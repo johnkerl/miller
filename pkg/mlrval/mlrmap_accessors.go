@@ -2,9 +2,11 @@ package mlrval
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/lib"
 )
@@ -570,16 +572,26 @@ func (mlrmap *Mlrmap) GetValuesJoined() string {
 	return buffer.String()
 }
 
-// For group-by in several transformers.  If the record is 'a=x,b=y,c=3,d=4,e=5' and
-// selectedFieldNames is 'a,b,c' then values are 'x,y,3'. This is returned as a
-// comma-joined string.  The boolean ok is false if not all selected field
-// names were present in the record.
-//
-// It's OK for the selected-field-namees list to be empty. This happens for
-// transformers which support a -g option but are invoked without it (e.g. 'mlr tail
-// -n 1' vs 'mlr tail -n 1 -g a,b,c'). In this case the return value is simply
-// the empty string.
+// GroupingKeyBuilder encodes a tuple of stringified field values for grouping
+// and joining records. Prefix each value with its byte length so that ("a,b", "c")
+// and ("a", "b,c") cannot map to the same key.
+type GroupingKeyBuilder struct {
+	buf strings.Builder
+}
 
+func (b *GroupingKeyBuilder) Add(value string) {
+	var prefix [binary.MaxVarintLen64]byte
+	n := binary.PutUvarint(prefix[:], uint64(len(value)))
+	b.buf.Write(prefix[:n])
+	b.buf.WriteString(value)
+}
+
+func (b *GroupingKeyBuilder) String() string {
+	return b.buf.String()
+}
+
+// GetSelectedValuesJoined returns an opaque grouping key and whether all
+// selected fields were present. An empty selection yields the empty key.
 func (mlrmap *Mlrmap) GetSelectedValuesJoined(selectedFieldNames []string) (string, bool) {
 	if len(selectedFieldNames) == 0 {
 		// The fall-through is functionally correct, but this is quicker with
@@ -588,20 +600,15 @@ func (mlrmap *Mlrmap) GetSelectedValuesJoined(selectedFieldNames []string) (stri
 		return "", true
 	}
 
-	var buffer bytes.Buffer
-	for i, selectedFieldName := range selectedFieldNames {
+	var key GroupingKeyBuilder
+	for _, selectedFieldName := range selectedFieldNames {
 		entry := mlrmap.findEntry(selectedFieldName)
 		if entry == nil {
 			return "", false
 		}
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		// This may be an array or map, or just a string/int/etc. Regardless we
-		// stringify it.
-		buffer.WriteString(entry.Value.String())
+		key.Add(entry.Value.String())
 	}
-	return buffer.String(), true
+	return key.String(), true
 }
 
 // As with GetSelectedValuesJoined but also returning the array of mlrvals.
@@ -621,21 +628,16 @@ func (mlrmap *Mlrmap) GetSelectedValuesAndJoined(selectedFieldNames []string) (
 		return "", mlrvals, true
 	}
 
-	var buffer bytes.Buffer
-	for i, selectedFieldName := range selectedFieldNames {
+	var key GroupingKeyBuilder
+	for _, selectedFieldName := range selectedFieldNames {
 		entry := mlrmap.findEntry(selectedFieldName)
 		if entry == nil {
 			return "", mlrvals, false
 		}
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		// This may be an array or map, or just a string/int/etc. Regardless we
-		// stringify it.
-		buffer.WriteString(entry.Value.String())
+		key.Add(entry.Value.String())
 		mlrvals = append(mlrvals, entry.Value.Copy())
 	}
-	return buffer.String(), mlrvals, true
+	return key.String(), mlrvals, true
 }
 
 // As above but only returns the array. Also, these are references, NOT copies.
