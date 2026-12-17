@@ -369,6 +369,9 @@ func (tr *TransformerMergeFields) transformByNameList(
 
 		for pa := tr.namedAccumulators.Head; pa != nil; pa = pa.Next {
 			accumulator := pa.Value
+			if mvalue.IsNull() && skipsJSONNull(pa.Key) {
+				continue
+			}
 			accumulator.Ingest(mvalue)
 		}
 
@@ -441,6 +444,9 @@ func (tr *TransformerMergeFields) transformByNameRegex(
 
 		for pa := tr.namedAccumulators.Head; pa != nil; pa = pa.Next {
 			accumulator := pa.Value
+			if mvalue.IsNull() && skipsJSONNull(pa.Key) {
+				continue
+			}
 			accumulator.Ingest(mvalue)
 		}
 
@@ -545,6 +551,9 @@ func (tr *TransformerMergeFields) transformByCollapsing(
 
 		for pa := namedAccumulators.Head; pa != nil; pa = pa.Next {
 			accumulator := pa.Value
+			if mvalue.IsNull() && skipsJSONNull(pa.Key) {
+				continue
+			}
 			accumulator.Ingest(mvalue)
 		}
 

@@ -1,0 +1,26 @@
+[
+{
+  "a_x_min": 1,
+  "a_x_max": 1,
+  "a_x_p25": 1,
+  "a_x_median": 1,
+  "a_x_null_count": 1,
+  "b_x_min": 2,
+  "b_x_max": 3,
+  "b_x_p25": 2,
+  "b_x_median": 3,
+  "b_x_null_count": 0
+},
+{
+  "a_x_min": "",
+  "a_x_max": "",
+  "a_x_p25": "",
+  "a_x_median": "",
+  "a_x_null_count": 2,
+  "b_x_min": "",
+  "b_x_max": "",
+  "b_x_p25": "",
+  "b_x_median": "",
+  "b_x_null_count": 2
+}
+]
