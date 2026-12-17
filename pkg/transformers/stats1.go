@@ -676,6 +676,9 @@ func (tr *TransformerStats1) ingestWithoutValueFieldRegexes(
 					continue
 				}
 			}
+			if valueFieldValue.IsNull() && skipsJSONNull(accumulatorName) {
+				continue
+			}
 			namedAccumulator.Ingest(valueFieldValue)
 		}
 	}
@@ -721,9 +724,17 @@ func (tr *TransformerStats1) ingestWithValueFieldRegexes(
 					continue
 				}
 			}
+			if valueFieldValue.IsNull() && skipsJSONNull(accumulatorName) {
+				continue
+			}
 			namedAccumulator.Ingest(valueFieldValue)
 		}
 	}
+}
+
+// As in summary, JSON null is counted by null_count but kept out of min, max, and the percentiles.
+func skipsJSONNull(accumulatorName string) bool {
+	return accumulatorName == "min" || accumulatorName == "max" || utils.IsStats1PercentileName(accumulatorName)
 }
 
 func (tr *TransformerStats1) matchGroupByFieldName(
