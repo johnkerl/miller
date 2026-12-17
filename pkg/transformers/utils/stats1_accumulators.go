@@ -206,6 +206,12 @@ func ValidateStats1AccumulatorName(
 	return false
 }
 
+// IsStats1PercentileName is true for percentile accumulator names such as "median" and "p25".
+func IsStats1PercentileName(accumulatorName string) bool {
+	_, ok := tryPercentileFromName(accumulatorName)
+	return ok
+}
+
 // Tries to get a percentile value from names like "p99" and "median":
 // * "p95"   -> 95.0, true
 // * "p99.9" -> 99.9, true
