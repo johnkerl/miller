@@ -1,7 +1,6 @@
 package mlrval
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"slices"
@@ -546,30 +545,20 @@ func (mlrmap *Mlrmap) RemoveIndexed(indices []*Mlrval) error {
 }
 
 func (mlrmap *Mlrmap) GetKeysJoined() string {
-	var buffer bytes.Buffer
-	i := 0
+	var key GroupingKeyBuilder
 	for pe := mlrmap.Head; pe != nil; pe = pe.Next {
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		i++
-		buffer.WriteString(pe.Key)
+		key.Add(pe.Key)
 	}
-	return buffer.String()
+	return key.String()
 }
 
 // For mlr reshape
 func (mlrmap *Mlrmap) GetValuesJoined() string {
-	var buffer bytes.Buffer
-	i := 0
+	var key GroupingKeyBuilder
 	for pe := mlrmap.Head; pe != nil; pe = pe.Next {
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		i++
-		buffer.WriteString(pe.Value.String())
+		key.Add(pe.Value.String())
 	}
-	return buffer.String()
+	return key.String()
 }
 
 // GroupingKeyBuilder encodes a tuple of stringified field values for grouping
@@ -689,38 +678,28 @@ func (mlrmap *Mlrmap) HasSelectedKeys(selectedFieldNames []string) bool {
 
 // For mlr nest implode across records.
 func (mlrmap *Mlrmap) GetKeysJoinedExcept(px *MlrmapEntry) string {
-	var buffer bytes.Buffer
-	i := 0
+	var key GroupingKeyBuilder
 	for pe := mlrmap.Head; pe != nil; pe = pe.Next {
 		if pe == px {
 			continue
 		}
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		i++
-		buffer.WriteString(pe.Key)
+		key.Add(pe.Key)
 	}
-	return buffer.String()
+	return key.String()
 }
 
 // For mlr nest implode across records.
 func (mlrmap *Mlrmap) GetValuesJoinedExcept(px *MlrmapEntry) string {
-	var buffer bytes.Buffer
-	i := 0
+	var key GroupingKeyBuilder
 	for pe := mlrmap.Head; pe != nil; pe = pe.Next {
 		if pe == px {
 			continue
 		}
-		if i > 0 {
-			buffer.WriteString(",")
-		}
-		i++
 		// This may be an array or map, or just a string/int/etc. Regardless we
 		// stringify it.
-		buffer.WriteString(pe.Value.String())
+		key.Add(pe.Value.String())
 	}
-	return buffer.String()
+	return key.String()
 }
 
 func (mlrmap *Mlrmap) Rename(oldKey string, newKey string) bool {
