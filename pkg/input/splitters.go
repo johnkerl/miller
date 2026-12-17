@@ -50,7 +50,7 @@ func newFieldSplitter(options *cli.TReaderOptions) iFieldSplitter {
 	if options.IFSRegex == nil {
 		return &tIFSSplitter{ifs: options.IFS, allowRepeatIFS: options.AllowRepeatIFS}
 	}
-	return &tIFSRegexSplitter{ifsRegex: options.IFSRegex}
+	return &tIFSRegexSplitter{ifsRegex: options.IFSRegex, allowRepeatIFS: options.AllowRepeatIFS}
 }
 
 type tIFSSplitter struct {
@@ -100,9 +100,14 @@ func (s *tEscapedSeparatorSplitter) Split(input string) []string {
 }
 
 type tIFSRegexSplitter struct {
-	ifsRegex *regexp.Regexp
+	ifsRegex       *regexp.Regexp
+	allowRepeatIFS bool
 }
 
 func (s *tIFSRegexSplitter) Split(input string) []string {
-	return lib.RegexCompiledSplitString(s.ifsRegex, input, -1)
+	fields := lib.RegexCompiledSplitString(s.ifsRegex, input, -1)
+	if s.allowRepeatIFS {
+		fields = lib.StripEmpties(fields) // left/right trim
+	}
+	return fields
 }
