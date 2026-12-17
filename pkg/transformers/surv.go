@@ -117,14 +117,14 @@ func (tr *TransformerSurv) Transform(
 	if !inrecAndContext.EndOfStream {
 		rec := inrecAndContext.Record
 		mvDur := rec.Get(tr.durationField)
-		if mvDur == nil || mvDur.IsVoid() {
-			// Skip records missing the duration field, or with it empty
+		if mvDur == nil || mvDur.IsVoid() || mvDur.IsNull() {
+			// Skip records missing the duration field, or with it empty or JSON null
 			return nil
 		}
 		duration := mvDur.GetNumericToFloatValueOrDie()
 		mvStat := rec.Get(tr.statusField)
-		if mvStat == nil || mvStat.IsVoid() {
-			// Skip records missing the status field, or with it empty
+		if mvStat == nil || mvStat.IsVoid() || mvStat.IsNull() {
+			// Skip records missing the status field, or with it empty or JSON null
 			return nil
 		}
 		status := mvStat.GetNumericToFloatValueOrDie() != 0
