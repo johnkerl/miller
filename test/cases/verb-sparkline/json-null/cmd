@@ -1,0 +1,1 @@
+mlr --ijson --ojson sparkline -f x,y test/input/top-sparkline-json-nulls.json
