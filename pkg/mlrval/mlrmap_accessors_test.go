@@ -91,3 +91,34 @@ func TestSelectedValueGroupingKeys(t *testing.T) {
 		assert.Equal(t, pair[1], values[1].String())
 	}
 }
+
+func TestJoinedGroupingKeys(t *testing.T) {
+	seen := make(map[string]map[string]bool)
+	for _, pair := range [][2]string{
+		{"a,b", "c"}, {"a", "b,c"},
+		{",", ""}, {"", ","},
+	} {
+		byValue := NewMlrmap()
+		byValue.PutReference("a", FromString(pair[0]))
+		byValue.PutReference("b", FromString(pair[1]))
+		byValue.PutReference("x", FromString("x"))
+
+		byKey := NewMlrmap()
+		byKey.PutReference(pair[0], FromString("v"))
+		byKey.PutReference(pair[1], FromString("v"))
+		byKey.PutReference("x", FromString("x"))
+
+		for name, key := range map[string]string{
+			"GetValuesJoined":       byValue.GetValuesJoined(),
+			"GetValuesJoinedExcept": byValue.GetValuesJoinedExcept(byValue.GetEntry("x")),
+			"GetKeysJoined":         byKey.GetKeysJoined(),
+			"GetKeysJoinedExcept":   byKey.GetKeysJoinedExcept(byKey.GetEntry("x")),
+		} {
+			if seen[name] == nil {
+				seen[name] = make(map[string]bool)
+			}
+			assert.False(t, seen[name][key], "%s: duplicate key for %q", name, pair)
+			seen[name][key] = true
+		}
+	}
+}
