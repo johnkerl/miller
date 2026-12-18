@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/johnkerl/miller/v6/pkg/cli"
 )
 
 func TestEscapedSeparatorSplitterMarkdown(t *testing.T) {
@@ -36,4 +38,24 @@ func TestIFSRegexSplitterRepeatIFS(t *testing.T) {
 
 	splitter = &tIFSRegexSplitter{ifsRegex: regex, allowRepeatIFS: false}
 	assert.Equal(t, []string{"", "10", "foo"}, splitter.Split("   10 foo"))
+}
+
+func TestWhitespaceSplitterMatchesRegexSplitter(t *testing.T) {
+	regexSplitter := &tIFSRegexSplitter{ifsRegex: regexp.MustCompile(cli.WHITESPACE_REGEX), allowRepeatIFS: true}
+	inputs := []string{
+		"", " ", "\t", " \t ", "a", "a b", "a\tb", "  10 foo", "a \t b\t ",
+		"\tx  y\t\tz", "é ü\tß", "a\u00a0b c", "a\nb c", "\xff \xfe",
+	}
+	for _, input := range inputs {
+		expected := regexSplitter.Split(input)
+		actual := tWhitespaceSplitter{}.Split(input)
+		assert.Equal(t, len(expected), len(actual), "%q", input)
+		for i := range expected {
+			assert.Equal(t, expected[i], actual[i], "%q", input)
+		}
+	}
+
+	options := &cli.TReaderOptions{InputFileFormat: "nidx", IRS: "\n"}
+	assert.Nil(t, cli.FinalizeReaderOptions(options))
+	assert.IsType(t, tWhitespaceSplitter{}, newFieldSplitter(options))
 }
