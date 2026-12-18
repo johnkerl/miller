@@ -207,6 +207,10 @@ func getRecordBatchExplicitTSVHeader(
 			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
 			// Get data lines on subsequent loop iterations
 		} else {
+			// With a single column, a blank line is one empty value, as the TSV writer emits it.
+			if len(fields) == 0 && len(reader.headerStrings) == 1 {
+				fields = []string{""}
+			}
 			if !reader.readerOptions.AllowRaggedCSVInput && len(reader.headerStrings) != len(fields) {
 				if reader.readerOptions.SkipTrivialRecords && !hasNonEmptyField(fields) {
 					// The then-chain includes the skip-trivial-records verb,
