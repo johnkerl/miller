@@ -1,0 +1,1 @@
+mlr --ofmtf 6 --ojson seqgen --start 1765000000 --stop 1765000540 --step 60 then stats1 -a var,stddev,meaneb,skewness,kurtosis -f i

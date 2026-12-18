@@ -253,12 +253,14 @@ For example, even with Russian locale settings, the names are English. Use numer
 <b>LANG=ru_RU.UTF-8 LC_TIME=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 mlr -n put 'begin {</b>
 <b>  print strftime(0, "%A, %d %B %Y, %H:%M");</b>
 <b>  print strptime("01 January 1970", "%d %B %Y");</b>
+<b>  print strptime("04September2024", "%d%B%Y");</b>
 <b>  print strftime(0, "%Y-%m-%d");</b>
 <b>}'</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
 Thursday, 01 January 1970, 00:00
 0
+1725408000
 1970-01-01
 </pre>
 
@@ -332,17 +334,23 @@ Available format strings for `strptime`:
 | `%l` |  Hour (12-hour clock, 1–12) as a space-padded decimal number. |
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
+| `%n` |  Zero or more whitespace characters (same as `%t`). |
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
+| `%u` |  Numeric weekday, Monday (1) through Sunday (7). |
+| `%w` |  Numeric weekday, Sunday (0) through Saturday (6). |
 | `%x` |  Equivalent to `%m/%d/%y`. |
 | `%X` |  Equivalent to `%H:%M:%S`. |
 | `%y` |  Year without century as a zero-padded decimal number. |
 | `%Y` |  Year with century as a decimal number. |
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
+
+Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
 
 Examples:
 
@@ -407,7 +415,7 @@ For historical reasons, Miller's `strftime` and `strptime` use different format 
 1970-01-02 10:17:36.7
 1970-01-02 10:17:36.789
 1970-01-02 10:17:36.789000
-(error)
+123456.789
 123456.789
 </pre>
 

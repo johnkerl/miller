@@ -1,0 +1,1 @@
+mlr --ixtab --opprint cut -f a test/input/bom.xtab

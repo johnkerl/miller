@@ -130,6 +130,9 @@ type TransformerSeqgen struct {
 	step           *mlrval.Mlrval
 	doneComparator bifs.BinaryFunc
 	mdone          *mlrval.Mlrval
+	// With a zero step (allowed only when start == stop) the counter never
+	// moves, so the sequence is the single value start.
+	singleValue bool
 }
 
 func NewTransformerSeqgen(
@@ -142,6 +145,7 @@ func NewTransformerSeqgen(
 	stop := mlrval.FromInferredType(stopString)
 	step := mlrval.FromInferredType(stepString)
 	var doneComparator bifs.BinaryFunc
+	singleValue := false
 
 	fstart, startIsNumeric := start.GetNumericToFloatValue()
 	if !startIsNumeric {
@@ -164,7 +168,8 @@ func NewTransformerSeqgen(
 		doneComparator = bifs.BIF_less_than
 	} else {
 		if fstart == fstop {
-			doneComparator = bifs.BIF_equals
+			doneComparator = bifs.BIF_not_equals
+			singleValue = true
 		} else {
 			return nil, fmt.Errorf("mlr seqgen: step must not be zero unless start == stop")
 		}
@@ -177,6 +182,7 @@ func NewTransformerSeqgen(
 		step:           step,
 		doneComparator: doneComparator,
 		mdone:          mlrval.FALSE,
+		singleValue:    singleValue,
 	}, nil
 }
 
@@ -223,6 +229,9 @@ func (tr *TransformerSeqgen) Transform(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, outrecAndContext)
 
 		counter = bifs.BIF_plus_binary(counter, tr.step)
+		if tr.singleValue {
+			break
+		}
 	}
 
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(context))
@@ -264,6 +273,9 @@ func (tr *TransformerSeqgen) ProduceStream(
 		batch = append(batch, types.NewRecordAndContext(outrec, context))
 
 		counter = bifs.BIF_plus_binary(counter, tr.step)
+		if tr.singleValue {
+			break
+		}
 
 		if int64(len(batch)) >= recordsPerBatch {
 			outputRecordChannel <- batch

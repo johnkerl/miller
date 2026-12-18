@@ -82,10 +82,18 @@ import (
 // For EWMA
 const DEFAULT_STRING_ALPHA = "0.5"
 
+func stepperOptionValues() []string {
+	values := make([]string, 0, len(STEPPER_LOOKUP_TABLE))
+	for _, stepper := range STEPPER_LOOKUP_TABLE {
+		values = append(values, stepper.name)
+	}
+	return values
+}
+
 const verbNameStep = "step"
 
 var stepOptions = []OptionSpec{
-	{Flag: "-a", Arg: "{delta,rsum,...}", Type: "enum", Desc: "Names of steppers: comma-separated, one or more of the listed values.", Values: []string{"counter", "delta", "ewma", "from-first", "ratio", "rprod", "rsum", "shift", "shift_lag", "shift_lead", "slwin"}},
+	{Flag: "-a", Arg: "{delta,rsum,...}", Type: "enum", Desc: "Names of steppers: comma-separated, one or more of the listed values.", CommaSeparated: true, Values: stepperOptionValues()},
 	{Flag: "-f", Arg: "{a,b,c}", Type: "csv-list", Desc: "Value-field names on which to compute statistics."},
 	{Flag: "-g", Arg: "{d,e,f}", Type: "csv-list", Desc: "Optional group-by-field names."},
 	{Flag: "-F", Type: "bool", Desc: "Computes integerable things (e.g. counter) in floating point. As of Miller 6 this happens automatically, but the flag is accepted as a no-op for backward compatibility with Miller 5 and below."},
@@ -439,12 +447,51 @@ func (tr *TransformerStep) handleRecord(
 	// E.g. if x=3.4 and y=5.6 then this is [3.4, 5.6]
 	valueFieldValues, _ := inrec.ReferenceSelectedValues(tr.valueFieldNames)
 
+	// The steppers write to the record at the window center. With forward-looking steppers such
+	// as shift_lead, that is an earlier record than the current one, so it is the center record,
+	// not the current one, whose fields decide what gets stepped. It is nil until the window fills.
+	var centerFieldValues []*mlrval.Mlrval
+	if icenter := windowKeeper.Get(0); icenter != nil {
+		centerrec := icenter.(*types.RecordAndContext).Record
+		centerFieldValues, _ = centerrec.ReferenceSelectedValues(tr.valueFieldNames)
+	}
+
 	// For x=3.4 and y=5.6:
 	for i, valueFieldName := range tr.valueFieldNames {
-		valueFieldValue := valueFieldValues[i]
-		if valueFieldValue == nil { // not present in the current record
+		accFieldToAccState := groupToAccField[valueFieldName]
+
+		// Allocate steppers for fields present in the current record, so that they exist by the
+		// time this record is at the window center, which may be only at end of stream.
+		if valueFieldValues[i] != nil {
+			if accFieldToAccState == nil {
+				accFieldToAccState = make(map[string]tStepper)
+				groupToAccField[valueFieldName] = accFieldToAccState
+			}
+			for _, stepperInput := range tr.stepperInputs {
+				if _, present := accFieldToAccState[stepperInput.name]; !present {
+					stepper, err := allocateStepper(
+						stepperInput,
+						valueFieldName,
+						tr.stringAlphas,
+						tr.ewmaSuffixes,
+					)
+					if err != nil {
+						return err
+					}
+					if stepper == nil {
+						return cli.VerbErrorf(verbNameStep, "stepper allocation failed")
+					}
+					accFieldToAccState[stepperInput.name] = stepper
+				}
+			}
+		}
+
+		if centerFieldValues == nil {
+			continue
+		}
+
+		if centerFieldValues[i] == nil { // not present in the center record
 			// Notify any steppers that cache prev values so they don't carry stale state.
-			accFieldToAccState := groupToAccField[valueFieldName]
 			if accFieldToAccState != nil {
 				for _, stepperInput := range tr.stepperInputs {
 					if stepper, present := accFieldToAccState[stepperInput.name]; present {
@@ -457,33 +504,9 @@ func (tr *TransformerStep) handleRecord(
 			continue
 		}
 
-		accFieldToAccState := groupToAccField[valueFieldName]
-		if accFieldToAccState == nil {
-			accFieldToAccState = make(map[string]tStepper)
-			groupToAccField[valueFieldName] = accFieldToAccState
-		}
-
 		// for "delta", "rsum":
 		for _, stepperInput := range tr.stepperInputs {
-			stepper, present := accFieldToAccState[stepperInput.name]
-			if !present {
-				var err error
-				stepper, err = allocateStepper(
-					stepperInput,
-					valueFieldName,
-					tr.stringAlphas,
-					tr.ewmaSuffixes,
-				)
-				if err != nil {
-					return err
-				}
-				if stepper == nil {
-					return cli.VerbErrorf(verbNameStep, "stepper allocation failed")
-				}
-				accFieldToAccState[stepperInput.name] = stepper
-			}
-
-			stepper.process(windowKeeper)
+			accFieldToAccState[stepperInput.name].process(windowKeeper)
 		}
 	}
 

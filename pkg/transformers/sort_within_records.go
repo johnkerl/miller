@@ -72,10 +72,11 @@ func transformerSortWithinRecordsParseCLI(
 			return nil, cli.ErrHelpRequested
 
 		case "-r":
-			// If the next token exists and isn't another flag, consume it as
-			// the regex pattern. Otherwise -r is arity-0: combined with a
-			// preceding -f it means regex mode; standalone it means recursive.
-			if argi < argc && !strings.HasPrefix(args[argi], "-") {
+			// If the next token exists and isn't another flag or the start of
+			// the next verb in the chain, consume it as the regex pattern.
+			// Otherwise -r is arity-0: combined with a preceding -f it means
+			// regex mode; standalone it means recursive.
+			if argi < argc && !strings.HasPrefix(args[argi], "-") && args[argi] != "then" && args[argi] != "+" {
 				fieldNames = []string{args[argi]}
 				argi++
 				doRegexes = true

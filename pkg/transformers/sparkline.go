@@ -126,7 +126,7 @@ func (tr *TransformerSparkline) Transform(
 		inrec := inrecAndContext.Record
 		for _, fieldName := range tr.fieldNames {
 			mvalue := inrec.Get(fieldName)
-			if mvalue != nil {
+			if mvalue != nil && !mvalue.IsVoid() { // empty values are skipped
 				tr.valuesByField[fieldName] = append(tr.valuesByField[fieldName], mvalue.Copy())
 			}
 		}

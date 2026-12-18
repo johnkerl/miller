@@ -227,6 +227,25 @@ func TestBIF_mod_ops_full_range_and_negative_modulus(t *testing.T) {
 	}
 }
 
+func TestBIF_modulus_ints(t *testing.T) {
+	cases := []struct {
+		a, b, want int64
+	}{
+		{3, 7, 3},
+		{-3, 7, 4},
+		{3, -7, -4},
+		{-3, -7, -3},
+		{-14, 7, 0},
+		{14, -7, 0},
+		{0, -1, 0},
+	}
+	for _, c := range cases {
+		intval, ok := BIF_modulus(mlrval.FromInt(c.a), mlrval.FromInt(c.b)).GetIntValue()
+		assert.True(t, ok)
+		assert.Equal(t, c.want, intval, "%d %% %d", c.a, c.b)
+	}
+}
+
 func TestBIF_mod_ops_zero_modulus(t *testing.T) {
 	a := mlrval.FromInt(5)
 	b := mlrval.FromInt(3)

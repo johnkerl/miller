@@ -33,3 +33,12 @@ func TestTSVEncodeField(t *testing.T) {
 	assert.Equal(t, `\\\n`, TSVEncodeField("\\\n"))
 	assert.Equal(t, `abc\r\ndef\r\n`, TSVEncodeField("abc\r\ndef\r\n"))
 }
+
+func TestTSVEncodeFieldPreservesInvalidUTF8(t *testing.T) {
+	// Bytes which are not valid UTF-8 (e.g. Latin-1 input) must pass through
+	// unchanged, as they do in the other record-writers.
+	assert.Equal(t, "a\xffb", TSVEncodeField("a\xffb"))
+	assert.Equal(t, "c\xe9d", TSVEncodeField("c\xe9d"))
+	assert.Equal(t, "\xe9\\t\xe9", TSVEncodeField("\xe9\t\xe9"))
+	assert.Equal(t, "café", TSVEncodeField("café"))
+}

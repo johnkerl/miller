@@ -1,0 +1,6 @@
+a x y z x_cumulative_fraction y_cumulative_fraction
+r 1 2 - 0.11111111            0.16666667
+s 3 4 - 0.44444444            0.50000000
+t 5 - - 1                     -
+u - 6 - -                     1
+v - - - -                     -

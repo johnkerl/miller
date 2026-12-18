@@ -53,8 +53,9 @@ type RecordReaderCSVLite struct {
 	inputLineNumber int64
 	headerStrings   []string
 
-	useVoidRep bool
-	voidRep    string // For pprint output, empty strings are mapped to "-"; this is for reading them back in
+	useVoidRep   bool
+	voidRep      string // For pprint output, empty strings are mapped to "-"; this is for reading them back in
+	errorTracker *inputErrorTracker
 }
 
 func NewRecordReaderCSVLite(
@@ -84,6 +85,7 @@ func (reader *RecordReaderCSVLite) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -92,7 +94,7 @@ func (reader *RecordReaderCSVLite) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(
 					handle,
@@ -112,7 +114,9 @@ func (reader *RecordReaderCSVLite) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					done := reader.processHandle(
 						handle,
@@ -123,13 +127,14 @@ func (reader *RecordReaderCSVLite) Read(
 						downstreamDoneChannel,
 					)
 					_ = handle.Close()
-					if done {
+					if done || reader.errorTracker.shouldStop() {
 						break
 					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
 }
 
@@ -144,6 +149,9 @@ func (reader *RecordReaderCSVLite) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) bool {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
@@ -151,9 +159,12 @@ func (reader *RecordReaderCSVLite) processHandle(
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, readAheadBatches)
+	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
 	go func() {
-		scannerDone <- channelizedLineReader(lineReader, linesChannel, downstreamDoneChannel, recordsPerBatch)
+		scannerDone <- channelizedLineReader(
+			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
+		)
 	}()
 
 	for {
@@ -165,6 +176,7 @@ func (reader *RecordReaderCSVLite) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
 	return <-scannerDone
 }
 
@@ -231,8 +243,10 @@ func getRecordBatchExplicitCSVHeader(
 					"CSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			record := arena.NewRecord()
@@ -267,8 +281,9 @@ func getRecordBatchExplicitCSVHeader(
 					for i = nd; i < nh; i++ {
 						_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 						if err != nil {
-							errorChannel <- err
-							return
+							if reader.errorTracker.report(err, errorChannel) {
+								return recordsAndContexts, true
+							}
 						}
 					}
 				}
@@ -346,8 +361,10 @@ func getRecordBatchImplicitCSVHeader(
 					"CSV header/data length mismatch %d != %d at filename %s line %d",
 					len(reader.headerStrings), len(fields), filename, reader.inputLineNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 		}
 
@@ -387,8 +404,9 @@ func getRecordBatchImplicitCSVHeader(
 				for i = nd; i < nh; i++ {
 					_, err := record.PutReferenceMaybeDedupe(reader.headerStrings[i], mlrval.VOID.Copy(), dedupeFieldNames)
 					if err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}

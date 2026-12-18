@@ -2,6 +2,47 @@
 
 **Miller is like awk, sed, cut, join, and sort for data formats such as CSV, TSV, JSON, JSON Lines, and positionally-indexed.**
 
+```bash
+brew install miller    # or apt-get, yum, choco, winget, ... -- see Installing below
+```
+
+Group-by aggregation on a CSV file:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f stats1 -a count,mean,max -f quantity -g shape example.csv
+shape    quantity_count quantity_mean quantity_max
+triangle 3              68.34         81.23
+square   4              76.60         79.28
+circle   3              47.10         63.98
+```
+
+Computed columns, sort, and top-N, chained with `then`:
+
+```
+$ mlr --icsv --opprint --ofmt %.2f put '$total = $quantity * $rate' \
+    then sort -nr total then head -n 3 then cut -f color,shape,quantity,rate,total example.csv
+color  shape    quantity rate total
+red    square   77.20    9.53 735.78
+purple triangle 81.23    8.59 697.84
+purple square   72.37    8.24 596.57
+```
+
+Nested JSON Lines (API logs, eval results, fine-tuning datasets) flattened to CSV, streaming,
+so files larger than RAM are fine:
+
+```
+$ mlr --ijsonl --ocsv cat llm-calls.jsonl
+id,model,usage.input_tokens,usage.output_tokens,latency_ms
+req-001,model-a,1200,310,842
+req-002,model-b,450,95,391
+req-003,model-a,2300,780,1630
+```
+
+The example files are
+[example.csv](https://github.com/johnkerl/miller/blob/main/docs/src/example.csv) and
+[llm-calls.jsonl](https://github.com/johnkerl/miller/blob/main/docs/src/llm-calls.jsonl).
+For more, see [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min).
+
 # What can Miller do for me?
 
 With Miller, you get to use named fields without needing to count positional
@@ -25,7 +66,9 @@ In the above image you can see how Miller embraces the common themes of
 key-value-pair data in a variety of data formats.
 
 # Installing
+
 There's a good chance you can get Miller pre-built for your system:
+
 [![Ubuntu](https://img.shields.io/badge/distros-ubuntu-db4923.svg)](https://launchpad.net/ubuntu/+source/miller)
 [![Ubuntu 16.04 LTS](https://img.shields.io/badge/distros-ubuntu1604lts-db4923.svg)](https://launchpad.net/ubuntu/xenial/+package/miller)
 [![Fedora](https://img.shields.io/badge/distros-fedora-173b70.svg)](https://packages.fedoraproject.org/pkgs/miller/miller/)
@@ -47,6 +90,8 @@ There's a good chance you can get Miller pre-built for your system:
 |Linux|`yum install miller`<br/> `apt-get install miller`<br/> `zypper install miller`<br/> `snap install miller`|
 |Mac|`brew install miller`<br/>`port install miller`|
 |Windows|`choco install miller`<br/>`winget install Miller.Miller`<br/>`scoop install main/miller`|
+
+On Windows, after Chocolatey, WinGet, or Scoop, open a **new** terminal so `PATH` includes `mlr`.
 
 See also [README-versions.md](./README-versions.md) for a full list of package versions. Note that long-term-support (LtS) releases will likely be on older versions.
 
@@ -106,6 +151,8 @@ and expect it to work.
 [![deepwiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/johnkerl/miller)
 
 * [Miller in 10 minutes](https://miller.readthedocs.io/en/latest/10min)
+* [Miller and AI](https://miller.readthedocs.io/en/main/ai/): the Miller agent skill, MCP server, and [llms.txt](https://miller.readthedocs.io/en/main/llms.txt) <!-- TODO: main -> latest after the next release -->
+* [Fast CSV Transforms, Aggregations and JSON Export with Miller: an online lab](https://kilnvm.dev/lab/miller-csv-json-wrangling-lab)
 * [A Guide To Command-Line Data Manipulation](https://www.smashingmagazine.com/2022/12/guide-command-line-data-manipulation-cli-miller)
 * [A quick tutorial on Miller](https://www.ict4g.net/adolfo/notes/data-analysis/miller-quick-tutorial.html)
 * [Miller Exercises](https://github.com/GuilloteauQ/miller-exercises)

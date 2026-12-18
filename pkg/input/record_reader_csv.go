@@ -1,6 +1,7 @@
 package input
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -31,6 +32,7 @@ type RecordReaderCSV struct {
 	// no such records does not pay for the check.
 	headerIsUnique bool
 	headerChecked  bool
+	errorTracker   *inputErrorTracker
 }
 
 func NewRecordReaderCSV(
@@ -64,6 +66,7 @@ func (reader *RecordReaderCSV) Read(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) {
+	reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	if filenames != nil { // nil for mlr -n
 		if len(filenames) == 0 { // read from stdin
 			handle, err := lib.OpenStdin(
@@ -72,7 +75,7 @@ func (reader *RecordReaderCSV) Read(
 				reader.readerOptions.FileInputEncoding,
 			)
 			if err != nil {
-				errorChannel <- err
+				reader.errorTracker.report(err, errorChannel)
 			} else {
 				reader.processHandle(handle, "(stdin)", &context, readerChannel, errorChannel, downstreamDoneChannel)
 			}
@@ -85,18 +88,32 @@ func (reader *RecordReaderCSV) Read(
 					reader.readerOptions.FileInputEncoding,
 				)
 				if err != nil {
-					errorChannel <- err
+					if reader.errorTracker.report(err, errorChannel) {
+						break
+					}
 				} else {
 					done := reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
-					if done {
+					if done || reader.errorTracker.shouldStop() {
 						break
 					}
 				}
 			}
 		}
 	}
+	reader.errorTracker.finish(errorChannel)
 	readerChannel <- types.NewEndOfStreamMarkerList(&context)
+}
+
+type csvScanError struct {
+	recordIndex int
+	err         error
+	fatal       bool
+}
+
+type csvRecordBatch struct {
+	records [][]string
+	errs    []csvScanError
 }
 
 // processHandle returns whether the scanner received a downstream-done signal.
@@ -110,6 +127,9 @@ func (reader *RecordReaderCSV) processHandle(
 	errorChannel chan error,
 	downstreamDoneChannel <-chan bool, // for mlr head
 ) bool {
+	if reader.errorTracker == nil {
+		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
+	}
 	context.UpdateForStartOfFile(filename)
 	recordsPerBatch := reader.recordsPerBatch
 
@@ -132,11 +152,14 @@ func (reader *RecordReaderCSV) processHandle(
 		}
 	}
 
-	csvRecordsChannel := make(chan [][]string, readAheadBatches)
+	csvRecordsChannel := make(chan csvRecordBatch, readAheadBatches)
+	scannerStop := make(chan struct{})
 	scannerDone := make(chan bool, 1)
+	multiErrorMode := reader.errorTracker.multiErrorMode()
 	go func() {
 		scannerDone <- channelizedCSVRecordScanner(
-			csvReader, csvRecordsChannel, downstreamDoneChannel, errorChannel, recordsPerBatch,
+			csvReader, csvRecordsChannel, downstreamDoneChannel, scannerStop,
+			multiErrorMode, recordsPerBatch,
 		)
 	}()
 
@@ -149,23 +172,34 @@ func (reader *RecordReaderCSV) processHandle(
 			break
 		}
 	}
+	close(scannerStop)
 	return <-scannerDone
 }
 
 // TODO: comment
 func channelizedCSVRecordScanner(
 	csvReader *csv.Reader,
-	csvRecordsChannel chan<- [][]string,
+	csvRecordsChannel chan<- csvRecordBatch,
 	downstreamDoneChannel <-chan bool, // for mlr head
-	errorChannel chan error,
+	stopScanner <-chan struct{},
+	multiErrorMode bool,
 	recordsPerBatch int64,
 ) bool {
 	i := int64(0)
 	done := false
 
-	csvRecords := make([][]string, 0, recordsPerBatch)
+	batch := csvRecordBatch{
+		records: make([][]string, 0, recordsPerBatch),
+	}
 
 	for {
+		select {
+		case <-stopScanner:
+			close(csvRecordsChannel)
+			return done
+		default:
+		}
+
 		i++
 
 		csvRecord, err := csvReader.Read()
@@ -175,11 +209,19 @@ func channelizedCSVRecordScanner(
 		if err != nil && csvRecord == nil {
 			// See https://golang.org/pkg/encoding/csv.
 			// We handle field-count ourselves.
-			errorChannel <- err
-			break
+			var parseErr *csv.ParseError
+			isParseErr := errors.As(err, &parseErr)
+			batch.errs = append(batch.errs, csvScanError{
+				recordIndex: len(batch.records),
+				err:         err,
+				fatal:       !isParseErr,
+			})
+			if !multiErrorMode || !isParseErr {
+				break
+			}
+		} else {
+			batch.records = append(batch.records, csvRecord)
 		}
-
-		csvRecords = append(csvRecords, csvRecord)
 
 		// See if downstream processors will be ignoring further data (e.g. mlr
 		// head).  If so, stop reading. This makes 'mlr head hugefile' exit
@@ -188,29 +230,44 @@ func channelizedCSVRecordScanner(
 			select {
 			case <-downstreamDoneChannel:
 				done = true
-				break
+			case <-stopScanner:
+				close(csvRecordsChannel)
+				return done
 			default:
-				break
 			}
 			if done {
 				break
 			}
-			csvRecordsChannel <- csvRecords
-			csvRecords = make([][]string, 0, recordsPerBatch)
+			select {
+			case csvRecordsChannel <- batch:
+			case <-stopScanner:
+				close(csvRecordsChannel)
+				return done
+			}
+			batch = csvRecordBatch{
+				records: make([][]string, 0, recordsPerBatch),
+			}
 		}
 
 		if done {
 			break
 		}
 	}
-	csvRecordsChannel <- csvRecords
+	if len(batch.records) > 0 || len(batch.errs) > 0 {
+		select {
+		case csvRecordsChannel <- batch:
+		case <-stopScanner:
+			close(csvRecordsChannel)
+			return done
+		}
+	}
 	close(csvRecordsChannel) // end-of-stream marker
 	return done
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
 func (reader *RecordReaderCSV) getRecordBatch(
-	csvRecordsChannel <-chan [][]string,
+	csvRecordsChannel <-chan csvRecordBatch,
 	errorChannel chan error,
 	context *types.Context,
 ) (
@@ -220,7 +277,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	recordsAndContexts = []*types.RecordAndContext{}
 	dedupeFieldNames := reader.readerOptions.DedupeFieldNames
 
-	csvRecords, more := <-csvRecordsChannel
+	batch, more := <-csvRecordsChannel
 	if !more {
 		return recordsAndContexts, true
 	}
@@ -228,7 +285,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	// Batch-arena: draw all field entries/values for this batch of records from
 	// two slabs instead of allocating each field individually. See RecordArena.
 	nfields := 0
-	for _, csvRecord := range csvRecords {
+	for _, csvRecord := range batch.records {
 		nfields += len(csvRecord)
 	}
 	arena := mlrval.NewRecordArena(nfields)
@@ -236,10 +293,27 @@ func (reader *RecordReaderCSV) getRecordBatch(
 	// Batch-allocate the RecordAndContext wrappers too: one slab for the whole
 	// batch instead of one heap object per record. Comment/output-string entries
 	// (rare) still allocate individually via maybeConsumeComment.
-	racSlab := make([]types.RecordAndContext, len(csvRecords))
+	racSlab := make([]types.RecordAndContext, len(batch.records))
 	racIndex := 0
 
-	for _, csvRecord := range csvRecords {
+	errIdx := 0
+	reportScanErrorsUpTo := func(recordIdx int) bool {
+		for errIdx < len(batch.errs) && batch.errs[errIdx].recordIndex <= recordIdx {
+			se := batch.errs[errIdx]
+			errIdx++
+			reader.rowNumber++
+			stop := reader.errorTracker.report(se.err, errorChannel)
+			if se.fatal || stop {
+				return true
+			}
+		}
+		return false
+	}
+
+	for recIdx, csvRecord := range batch.records {
+		if reportScanErrorsUpTo(recIdx) {
+			return recordsAndContexts, true
+		}
 
 		if reader.needHeader {
 			isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
@@ -308,8 +382,10 @@ func (reader *RecordReaderCSV) getRecordBatch(
 					"CSV header/data length mismatch %d != %d at filename %s row %d",
 					nh, nd, reader.filename, reader.rowNumber,
 				)
-				errorChannel <- err
-				return
+				if reader.errorTracker.report(err, errorChannel) {
+					return recordsAndContexts, true
+				}
+				continue
 			}
 
 			i := int64(0)
@@ -335,8 +411,9 @@ func (reader *RecordReaderCSV) getRecordBatch(
 						continue
 					}
 					if _, err := record.PutReferenceMaybeDedupe(key, mlrval.VOID.Copy(), true); err != nil {
-						errorChannel <- err
-						return
+						if reader.errorTracker.report(err, errorChannel) {
+							return recordsAndContexts, true
+						}
 					}
 				}
 			}
@@ -349,6 +426,10 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		rac.Record = record
 		rac.Context = *context
 		recordsAndContexts = append(recordsAndContexts, rac)
+	}
+
+	if reportScanErrorsUpTo(len(batch.records)) {
+		return recordsAndContexts, true
 	}
 
 	return recordsAndContexts, false

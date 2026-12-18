@@ -26,6 +26,12 @@ import (
 func BIF_finalize_variance(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
 	sum, isNumber := msum.GetNumericToFloatValue()
 	lib.InternalCodingErrorIf(!isNumber)
 	sum2, isNumber := msum2.GetNumericToFloatValue()
@@ -46,7 +52,7 @@ func BIF_finalize_variance(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 
 func BIF_finalize_stddev(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	mvar := BIF_finalize_variance(mn, msum, msum2)
-	if mvar.IsVoid() {
+	if mvar.IsVoid() || mvar.IsError() {
 		return mvar
 	}
 	return BIF_sqrt(mvar)
@@ -54,7 +60,7 @@ func BIF_finalize_stddev(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 
 func BIF_finalize_mean_eb(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 	mvar := BIF_finalize_variance(mn, msum, msum2)
-	if mvar.IsVoid() {
+	if mvar.IsVoid() || mvar.IsError() {
 		return mvar
 	}
 	return BIF_sqrt(BIF_divide(mvar, mn))
@@ -85,6 +91,15 @@ func BIF_finalize_mean_eb(mn, msum, msum2 *mlrval.Mlrval) *mlrval.Mlrval {
 func BIF_finalize_skewness(mn, msum, msum2, msum3 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
+	if msum3.IsError() {
+		return msum3
+	}
 	if n < 2 {
 		return mlrval.VOID
 	}
@@ -121,6 +136,18 @@ func BIF_finalize_skewness(mn, msum, msum2, msum3 *mlrval.Mlrval) *mlrval.Mlrval
 func BIF_finalize_kurtosis(mn, msum, msum2, msum3, msum4 *mlrval.Mlrval) *mlrval.Mlrval {
 	n, isInt := mn.GetIntValue()
 	lib.InternalCodingErrorIf(!isInt)
+	if msum.IsError() {
+		return msum
+	}
+	if msum2.IsError() {
+		return msum2
+	}
+	if msum3.IsError() {
+		return msum3
+	}
+	if msum4.IsError() {
+		return msum4
+	}
 	if n < 2 {
 		return mlrval.VOID
 	}
@@ -354,6 +381,21 @@ func BIF_sum4(collection *mlrval.Mlrval) *mlrval.Mlrval {
 	return collection_sum_of_function(collection, f)
 }
 
+// shiftedByFirst returns the values of the collection minus the first one, for
+// the same reason as the stats1 moment accumulators.
+func shiftedByFirst(collection *mlrval.Mlrval) *mlrval.Mlrval {
+	var first *mlrval.Mlrval
+	values := make([]*mlrval.Mlrval, 0)
+	mlrval.CollectionFold(collection, mlrval.FromInt(0), func(a, b *mlrval.Mlrval) *mlrval.Mlrval {
+		if first == nil {
+			first = b
+		}
+		values = append(values, BIF_minus_binary(b, first))
+		return a
+	})
+	return mlrval.FromArray(values)
+}
+
 func BIF_mean(collection *mlrval.Mlrval) *mlrval.Mlrval {
 	ok, valueIfNot := check_collection(collection, "mean")
 	if !ok {
@@ -373,6 +415,7 @@ func BIF_meaneb(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_mean_eb(n, sum, sum2)
@@ -384,6 +427,7 @@ func BIF_variance(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_variance(n, sum, sum2)
@@ -395,6 +439,7 @@ func BIF_stddev(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	return BIF_finalize_stddev(n, sum, sum2)
@@ -406,6 +451,7 @@ func BIF_skewness(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	sum3 := BIF_sum3(collection)
@@ -418,6 +464,7 @@ func BIF_kurtosis(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		return valueIfNot
 	}
 	n := BIF_count(collection)
+	collection = shiftedByFirst(collection)
 	sum := BIF_sum(collection)
 	sum2 := BIF_sum2(collection)
 	sum3 := BIF_sum3(collection)

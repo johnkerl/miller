@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/johnkerl/miller/v6/pkg/colorizer"
@@ -441,7 +442,21 @@ func (mv *Mlrval) marshalJSONFloat(outputIsStdout bool) (string, error) {
 		if !ok {
 			panic("Internal coding error: float-typed mlrval denied float access")
 		}
-		s = strconv.FormatFloat(fval, 'f', -1, 64)
+		// JSON has no infinity and no NaN. strconv.FormatFloat renders them as
+		// "+Inf", "-Inf" and "NaN", which is the same text this check exists to
+		// reject, so re-rendering would emit an invalid JSON number. Write the
+		// text as a JSON string instead: it is the value the other output
+		// formats print, and it keeps the output valid JSON.
+		switch {
+		case math.IsNaN(fval):
+			s = `"NaN"`
+		case math.IsInf(fval, 1):
+			s = `"+Inf"`
+		case math.IsInf(fval, -1):
+			s = `"-Inf"`
+		default:
+			s = strconv.FormatFloat(fval, 'f', -1, 64)
+		}
 	}
 	return colorizer.MaybeColorizeValue(s, outputIsStdout), nil
 }

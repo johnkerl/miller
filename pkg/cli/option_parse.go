@@ -64,6 +64,10 @@ func FinalizeReaderOptions(readerOptions *TReaderOptions) error {
 				return err
 			}
 			readerOptions.IFSRegex = regex
+			// Repeated whitespace is one separator, and leading/trailing
+			// whitespace (e.g. right-aligned numbers from wc or ls) is not
+			// a field, as with --ifs space --repifs.
+			readerOptions.AllowRepeatIFS = true
 		} else {
 			if allowRepeatIFS, ok := defaultAllowRepeatIFSes[readerOptions.InputFileFormat]; ok {
 				readerOptions.AllowRepeatIFS = allowRepeatIFS
@@ -4083,7 +4087,7 @@ var MiscFlagSection = FlagSection{
 
 		{
 			name: "--no-shell",
-			help: "Disable Miller's ability to run external commands: the DSL `system` and `exec` functions, piped redirects such as `tee | \"command\"`, and `--prepipe`/`--prepipex` all fail cleanly instead of executing. Equivalent to setting the `MLR_NO_SHELL` environment variable to a truthy value. Intended for running agent-constructed command lines (e.g. via `mlr mcp`) without also granting arbitrary command execution. Once disabled, shell-outs cannot be re-enabled for the rest of the process.",
+			help: "Disable Miller's ability to run external commands: the DSL `system` and `exec` functions, piped redirects such as `tee | \"command\"`, `--prepipe`/`--prepipex`, and the `regtest` terminal all fail cleanly instead of executing. Equivalent to setting the `MLR_NO_SHELL` environment variable to a truthy value. Intended for running agent-constructed command lines (e.g. via `mlr mcp`) without also granting arbitrary command execution. Once disabled, shell-outs cannot be re-enabled for the rest of the process.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				lib.DisableShellOut()
 				*pargi += 1

@@ -185,6 +185,7 @@ GENMD-RUN-COMMAND
 LANG=ru_RU.UTF-8 LC_TIME=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 mlr -n put 'begin {
   print strftime(0, "%A, %d %B %Y, %H:%M");
   print strptime("01 January 1970", "%d %B %Y");
+  print strptime("04September2024", "%d%B%Y");
   print strftime(0, "%Y-%m-%d");
 }'
 GENMD-EOF
@@ -259,17 +260,23 @@ Available format strings for `strptime`:
 | `%l` |  Hour (12-hour clock, 1–12) as a space-padded decimal number. |
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
+| `%n` |  Zero or more whitespace characters (same as `%t`). |
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
+| `%u` |  Numeric weekday, Monday (1) through Sunday (7). |
+| `%w` |  Numeric weekday, Sunday (0) through Saturday (6). |
 | `%x` |  Equivalent to `%m/%d/%y`. |
 | `%X` |  Equivalent to `%H:%M:%S`. |
 | `%y` |  Year without century as a zero-padded decimal number. |
 | `%Y` |  Year with century as a decimal number. |
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
+
+Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
 
 Examples:
 

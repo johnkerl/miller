@@ -190,3 +190,60 @@ func TestBIF_sum(t *testing.T) {
 // BIF_percentiles_with_options
 
 // BIF_sort_collection
+
+func TestBIF_moments_non_numeric_elements(t *testing.T) {
+	momentFuncs := []struct {
+		name string
+		fn   func(*mlrval.Mlrval) *mlrval.Mlrval
+	}{
+		{"variance", BIF_variance},
+		{"stddev", BIF_stddev},
+		{"meaneb", BIF_meaneb},
+		{"skewness", BIF_skewness},
+		{"kurtosis", BIF_kurtosis},
+	}
+
+	inputs := []*mlrval.Mlrval{
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.FromInt(1), mlrval.FromString("a")}),
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.FromString("a"), mlrval.FromInt(1)}),
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.FromString("a")}),
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.FromInt(1), mlrval.TRUE}),
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.NULL, mlrval.VOID}),
+		mlrval.FromArray([]*mlrval.Mlrval{mlrval.FromInt(1), mlrval.FromAnonymousError()}),
+	}
+
+	for _, mf := range momentFuncs {
+		for _, arr := range inputs {
+			out := mf.fn(arr)
+			assert.True(t, out.IsError(), "%s(%s) should return error", mf.name, arr.String())
+
+			m := array_to_map_for_test(arr)
+			outMap := mf.fn(m)
+			assert.True(t, outMap.IsError(), "%s(%s) should return error", mf.name, m.String())
+		}
+	}
+}
+
+func TestBIF_finalize_moments_propagate_error(t *testing.T) {
+	errVal := mlrval.FromAnonymousError()
+	n2 := mlrval.FromInt(2)
+	z := mlrval.FromInt(0)
+
+	assert.Same(t, errVal, BIF_finalize_variance(n2, errVal, z))
+	assert.Same(t, errVal, BIF_finalize_variance(n2, z, errVal))
+
+	assert.Same(t, errVal, BIF_finalize_stddev(n2, errVal, z))
+	assert.Same(t, errVal, BIF_finalize_stddev(n2, z, errVal))
+
+	assert.Same(t, errVal, BIF_finalize_mean_eb(n2, errVal, z))
+	assert.Same(t, errVal, BIF_finalize_mean_eb(n2, z, errVal))
+
+	assert.Same(t, errVal, BIF_finalize_skewness(n2, errVal, z, z))
+	assert.Same(t, errVal, BIF_finalize_skewness(n2, z, errVal, z))
+	assert.Same(t, errVal, BIF_finalize_skewness(n2, z, z, errVal))
+
+	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, errVal, z, z, z))
+	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, z, errVal, z, z))
+	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, z, z, errVal, z))
+	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, z, z, z, errVal))
+}

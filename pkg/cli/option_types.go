@@ -72,7 +72,15 @@ type TReaderOptions struct {
 	// CSV/TSV record-readers know that trivial records -- e.g. blank lines
 	// at the end of a CSV file -- are to be skipped rather than treated as
 	// fatal header/data length mismatches. See issue #1535.
-	SkipTrivialRecords   bool
+	SkipTrivialRecords bool
+	// Not settable by a main command-line flag of its own: this is set when the
+	// check verb is given -n. Controls how many input parse errors record-readers
+	// report before stopping:
+	//   0 (default): stop on the first error (normal Miller behavior)
+	//   > 0: report up to this many errors to stderr, then stop and exit 1
+	//   < 0: report all recoverable errors to stderr, then exit 1 (mlr check -n 0)
+	// See issue #284.
+	MaxInputErrors       int64
 	CSVLazyQuotes        bool
 	CSVTrimLeadingSpace  bool
 	BarredPprintInput    bool
