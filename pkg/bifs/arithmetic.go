@@ -695,11 +695,6 @@ func modsign(r uint64, m int64, M uint64) int64 {
 	return int64(r - M)
 }
 
-func mlrmod(a, m int64) int64 {
-	M := modmag(m)
-	return modsign(modreduce(a, M), m, M)
-}
-
 // modadd returns (x + y) mod M for x, y already in [0, M).
 // Since M <= 2**63, x + y < 2**64 and cannot overflow uint64.
 func modadd(x, y, M uint64) uint64 {
