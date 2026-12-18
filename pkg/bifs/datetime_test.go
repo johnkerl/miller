@@ -22,10 +22,13 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%c",
 		"%x %X",
 		"%Y-%m-%d %H:%M:%S",
+		"%F %k:%M:%S",
+		"%F %l:%M:%S %p",
 	}
 
 	epochSecondsValues := []int64{
 		0,          // 1970-01-01, single-digit day
+		19 * 3600,  // 1970-01-01 19:00:00, single-digit hour on the 12-hour clock
 		1709552468, // 2024-03-04 11:41:08, single-digit day
 		1729555200, // 2024-10-22 00:00:00, double-digit day
 		1735732805, // 2025-01-01 12:00:05, single-digit day, new year
@@ -180,6 +183,31 @@ func TestBIF_strptime_still_unsupported_format_code(t *testing.T) {
 	assert.True(t, output.IsError())
 }
 
+// TestBIF_strfntime_fractional_seconds checks that "%1S" through "%9S" format
+// the seconds with exactly 1 through 9 decimal places.
+func TestBIF_strfntime_fractional_seconds(t *testing.T) {
+	nanos := mlrval.FromInt(1440768801123456789) // 2015-08-28T13:33:21.123456789Z
+	cases := []struct {
+		format string
+		want   string
+	}{
+		{"%S", "21"},
+		{"%1S", "21.1"},
+		{"%2S", "21.12"},
+		{"%3S", "21.123"},
+		{"%4S", "21.1234"},
+		{"%5S", "21.12345"},
+		{"%6S", "21.123456"},
+		{"%7S", "21.1234567"},
+		{"%8S", "21.12345678"},
+		{"%9S", "21.123456789"},
+	}
+	for _, c := range cases {
+		output := BIF_strfntime(nanos, mlrval.FromString(c.format))
+		assert.Equal(t, c.want, output.String(), "strfntime(%v, %q)", nanos, c.format)
+	}
+}
+
 // TestBIF_strptime_outside_nanosecond_range checks that dates too far from the
 // epoch for int64 nanoseconds (before 1678 or after 2262) still parse to the
 // right number of seconds.
@@ -200,6 +228,38 @@ func TestBIF_strptime_outside_nanosecond_range(t *testing.T) {
 		seconds, isNumeric := c.output.GetNumericToFloatValue()
 		assert.True(t, isNumeric, c.name)
 		assert.Equal(t, c.want, seconds, c.name)
+	}
+}
+
+// TestBIF_strpntime_outside_nanosecond_range checks that the functions returning int64 nanoseconds give an
+// error, rather than a wrapped-around value, for dates outside the range int64 nanoseconds can hold.
+func TestBIF_strpntime_outside_nanosecond_range(t *testing.T) {
+	format := mlrval.FromString("%Y-%m-%dT%H:%M:%SZ")
+	localFormat := mlrval.FromString("%Y-%m-%d %H:%M:%S")
+	istanbul := mlrval.FromString("Asia/Istanbul")
+	cases := []struct {
+		name   string
+		output *mlrval.Mlrval
+		want   int64
+		isErr  bool
+	}{
+		{"gmt2nsec last", BIF_gmt2nsec(mlrval.FromString("2262-04-11T23:47:16Z")), 9223372036000000000, false},
+		{"gmt2nsec after last", BIF_gmt2nsec(mlrval.FromString("2262-04-11T23:47:17Z")), 0, true},
+		{"gmt2nsec first", BIF_gmt2nsec(mlrval.FromString("1677-09-21T00:12:44Z")), -9223372036000000000, false},
+		{"gmt2nsec before first", BIF_gmt2nsec(mlrval.FromString("1677-09-21T00:12:43Z")), 0, true},
+		{"gmt2nsec 0001", BIF_gmt2nsec(mlrval.FromString("0001-01-01T00:00:00Z")), 0, true},
+		{"strpntime 3000", BIF_strpntime(mlrval.FromString("3000-01-01T00:00:00Z"), format), 0, true},
+		{"strpntime_local 3000", BIF_strpntime_local_ternary(mlrval.FromString("3000-01-01 00:00:00"), localFormat, istanbul), 0, true},
+		{"localtime2nsec 1500", BIF_localtime2nsec_binary(mlrval.FromString("1500-01-01 00:00:00"), istanbul), 0, true},
+	}
+	for _, c := range cases {
+		if c.isErr {
+			assert.True(t, c.output.IsError(), c.name)
+			continue
+		}
+		nanoseconds, isInt := c.output.GetIntValue()
+		assert.True(t, isInt, c.name)
+		assert.Equal(t, c.want, nanoseconds, c.name)
 	}
 }
 

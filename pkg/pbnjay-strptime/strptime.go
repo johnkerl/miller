@@ -35,6 +35,8 @@ THE SOFTWARE.
 //     %Y  Year with century as a decimal number.
 //     %H  Hour (24-hour clock) as a zero-padded decimal number.
 //     %I  Hour (12-hour clock) as a zero-padded decimal number.
+//     %k  Hour (24-hour clock) as a space-padded decimal number.
+//     %l  Hour (12-hour clock) as a space-padded decimal number.
 //     %p  Locale’s equivalent of either AM or PM.
 //     %M  Minute as a zero-padded decimal number.
 //     %S  Second as a zero-padded decimal number.
@@ -108,7 +110,11 @@ func Check(format string) error {
 		if format[i] == '%' {
 			continue
 		}
-		if _, found := formatMap[int(format[i])]; !found {
+		c := int(format[i])
+		if isWhitespaceDirective(c) {
+			continue
+		}
+		if _, found := formatMap[c]; !found {
 			return ErrFormatUnsupported
 		}
 	}
@@ -183,6 +189,9 @@ func strptime_tz(
 
 		// Handle %% straight off, as this is a special case.
 		if partBetweenPercentSigns == "" {
+			if partsIndex+1 == nparts {
+				return time.Time{}, ErrFormatUnsupported
+			}
 			if _debug {
 				fmt.Printf("formatCode        '%c'\n", '%')
 			}
@@ -214,6 +223,29 @@ func strptime_tz(
 		// Since we split on '%', this is the format code
 		formatCode := int(partBetweenPercentSigns[0])
 
+		// POSIX %n and %t both match zero or more whitespace bytes. Consume
+		// them here because Go's time layouts have no equivalent for them.
+		if isWhitespaceDirective(formatCode) {
+			remaining := strptimeInput[inputIdx:]
+			literal := partBetweenPercentSigns[1:]
+			spaceEnd := len(remaining) - len(strings.TrimLeft(remaining, strptimeWhitespace))
+			// Leave room for any whitespace that belongs to the literal.
+			for spaceEnd > 0 && !strings.HasPrefix(remaining[spaceEnd:], literal) {
+				spaceEnd--
+			}
+			if !strings.HasPrefix(remaining[spaceEnd:], literal) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			inputIdx += spaceEnd + len(literal)
+			// Keep adjacent fields separate even when this directive matched nothing.
+			if !firstComponent {
+				goLibInput += " "
+				goLibTemplate += " "
+			}
+			partsIndex++
+			continue
+		}
+
 		// Check if the format code is supported, and map the strptime-style format code to the
 		// Go-library (time.Parse) template component, e.g. 'Y' -> "2006".
 		templateComponent, supported := formatMap[formatCode]
@@ -236,29 +268,48 @@ func strptime_tz(
 		// is "Y:". sil is the length of the ":" part.
 		sil := len(partBetweenPercentSigns) - 1
 		interveningLen := sil
+		nextIsWhitespace := partsIndex+1 < nparts &&
+			len(partsBetweenPercentSigns[partsIndex+1]) > 0 &&
+			isWhitespaceDirective(int(partsBetweenPercentSigns[partsIndex+1][0]))
+		dotOptional := strings.HasSuffix(partBetweenPercentSigns, ".") && partsIndex+1 < nparts &&
+			strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
 		// Now sil becomes the offset of this part within the strptime-style input.
-		if sil > 0 {
-			if formatCode == 'e' {
-				// %e's own optional leading pad space is indistinguishable from a
-				// literal separator space (e.g. "%b %e %T" matching "Mar  4 ..."), so a
-				// plain search for the next literal text would stop at %e's own padding.
-				// Determine the field width directly instead, then verify the trailing literal.
-				sil = spacePaddedDayLen(strptimeInput[inputIdx:])
+		if formatCode == 'u' || formatCode == 'w' {
+			remaining := strptimeInput[inputIdx:]
+			if len(remaining) == 0 || !strings.HasPrefix(remaining[1:], partBetweenPercentSigns[1:]) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			sil = 1
+		} else if formatCode == 'A' || formatCode == 'B' {
+			remaining := strptimeInput[inputIdx:]
+			if formatCode == 'A' {
+				sil = fullNameLen(remaining, time.Sunday, time.Saturday)
+			} else {
+				sil = fullNameLen(remaining, time.January, time.December)
+			}
+			if sil != -1 {
+				literal := partBetweenPercentSigns[1:]
+				if dotOptional && !strings.HasPrefix(remaining[sil:], literal) {
+					// Skip the absent .%f and match the literals on either side of it.
+					partsIndex++
+					literal = strings.TrimSuffix(literal, ".") + partsBetweenPercentSigns[partsIndex][1:]
+					interveningLen = len(literal)
+				}
+				if !strings.HasPrefix(remaining[sil:], literal) {
+					sil = -1
+				}
+			}
+		} else if sil > 0 {
+			if formatCode == 'e' || formatCode == 'k' || formatCode == 'l' {
+				// The leading pad can look like the separator in "%e %T" or "%l %p".
+				// Consume the number before checking the trailing literal.
+				sil = spacePaddedNumberLen(strptimeInput[inputIdx:])
 				if sil != -1 && !strings.HasPrefix(strptimeInput[inputIdx+sil:], partBetweenPercentSigns[1:]) {
 					sil = -1
 				}
 			} else {
 				// Optional ".%f" (mixed modes): when format has ".%f" and next format code is 'f',
 				// the literal "." may be absent (e.g. "2022-04-03 17:38:20 UTC" vs "2022-04-03 17:38:20.123 UTC").
-				dotOptional := false
-				if partsIndex+1 < nparts {
-					nextPart := partsBetweenPercentSigns[partsIndex+1]
-					if len(partBetweenPercentSigns) > 0 &&
-						partBetweenPercentSigns[len(partBetweenPercentSigns)-1] == '.' &&
-						len(nextPart) > 0 && nextPart[0] == 'f' {
-						dotOptional = true
-					}
-				}
 				if dotOptional {
 					dotSearch := partBetweenPercentSigns[1:]
 					sil = strings.Index(strptimeInput[inputIdx:], dotSearch)
@@ -266,7 +317,23 @@ func strptime_tz(
 						// Try without the dot: find the first char of the literal after %f
 						if partsIndex+1 < nparts {
 							nextPart := partsBetweenPercentSigns[partsIndex+1]
-							if len(nextPart) > 1 {
+							if len(nextPart) == 1 && partsIndex+2 < nparts &&
+								len(partsBetweenPercentSigns[partsIndex+2]) > 0 &&
+								isWhitespaceDirective(int(partsBetweenPercentSigns[partsIndex+2][0])) &&
+								dotSearch == "." && formatCode == 'S' {
+								// No literal follows the optional fraction: consume only the
+								// seconds, leaving the following whitespace/field untouched.
+								for sil = 0; sil < min(len(templateComponent), len(strptimeInput)-inputIdx); sil++ {
+									b := strptimeInput[inputIdx+sil]
+									if b < '0' || b > '9' {
+										break
+									}
+								}
+								if sil == 0 {
+									return time.Time{}, ErrFormatMismatch
+								}
+								interveningLen = 0
+							} else if len(nextPart) > 1 {
 								fallbackSearch := string(nextPart[1])
 								sil = strings.Index(strptimeInput[inputIdx:], fallbackSearch)
 								if sil != -1 {
@@ -304,8 +371,8 @@ func strptime_tz(
 					// Do not consume the rest of the string so that %f%z works:
 					// e.g. ".160001+0100" -> %f takes ".160001", %z takes "+0100".
 					sil, fracHasDigits = parseFracLen(strptimeInput[inputIdx:])
-				case 'e':
-					sil = spacePaddedDayLen(strptimeInput[inputIdx:])
+				case 'e', 'k', 'l':
+					sil = spacePaddedNumberLen(strptimeInput[inputIdx:])
 					if sil == -1 {
 						if _debug {
 							fmt.Printf("format/template mismatch 2\n")
@@ -323,6 +390,21 @@ func strptime_tz(
 					}
 					// Allow single-digit at end of string (e.g. "1989-1-2" for %Y-%m-%d); we zero-pad when building.
 					sil = min(want, remaining)
+					if nextIsWhitespace {
+						if boundary := strings.IndexAny(strptimeInput[inputIdx:inputIdx+sil], strptimeWhitespace); boundary >= 0 {
+							if boundary == 0 {
+								return time.Time{}, ErrFormatMismatch
+							}
+							sil = boundary
+						}
+					}
+					// %S accepts fractional seconds when a literal follows it, since the
+					// whole field goes to time.Parse. Do the same when nothing follows it.
+					nextIsFrac := partsIndex+1 < nparts &&
+						strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
+					if formatCode == 'S' && sil == want && !nextIsFrac {
+						sil += fracSecondsLen(strptimeInput[inputIdx+sil:])
+					}
 				}
 			}
 
@@ -358,13 +440,34 @@ func strptime_tz(
 					}
 				}
 				// sil==0: no fraction, add nothing
+			} else if formatCode == 'u' || formatCode == 'w' {
+				// Match Go's weekday-name behavior: parse it, but derive the date
+				// from the calendar fields rather than the weekday.
+				digit := strptimeInput[inputIdx]
+				if formatCode == 'u' {
+					if digit < '1' || digit > '7' {
+						return time.Time{}, ErrFormatMismatch
+					}
+				} else if digit < '0' || digit > '6' {
+					return time.Time{}, ErrFormatMismatch
+				}
+				day := time.Weekday((digit - '0') % 7)
+				goLibTemplate += templateComponent + sep
+				goLibInput += day.String()[:3] + sep
 			} else if formatCode == 'p' {
 				goLibTemplate += templateComponent + sep
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
 			} else {
 				comp := strptimeInput[inputIdx : inputIdx+sil]
+				if formatCode == 'k' || formatCode == 'l' {
+					// Go's hour layouts accept digits but have no space-padding form.
+					comp = strings.TrimPrefix(comp, " ")
+				}
 				// Zero-pad numeric fields so single-digit input works (e.g. "1/07/2022" for %d/%m/%Y).
 				comp = zeroPadLeft(comp, len(templateComponent))
+				if formatCode == 'l' && comp == "00" {
+					return time.Time{}, ErrFormatMismatch
+				}
 				goLibTemplate += templateComponent + sep
 				goLibInput += comp + sep
 			}
@@ -412,6 +515,26 @@ func strptime_tz(
 	}
 }
 
+const strptimeWhitespace = " \t\n\v\f\r"
+
+func isWhitespaceDirective(code int) bool {
+	return code == 'n' || code == 't'
+}
+
+// fullNameLen returns the length of the matching English weekday or month name, or -1.
+func fullNameLen[T interface {
+	time.Month | time.Weekday
+	String() string
+}](s string, first, last T) int {
+	for value := first; value <= last; value++ {
+		name := value.String()
+		if len(s) >= len(name) && strings.EqualFold(s[:len(name)], name) {
+			return len(name)
+		}
+	}
+	return -1
+}
+
 // zeroPadLeft pads s with leading zeros to length n. If s is already >= n chars or
 // contains non-digits, s is returned unchanged. Used so %d/%m etc. accept both
 // "1" and "01" (Go's time.Parse with "02"/"01" requires zero-padded).
@@ -447,10 +570,22 @@ func parseFracLen(s string) (length int, hasDigits bool) {
 	return n, digits > 0
 }
 
-// spacePaddedDayLen returns the byte length of a strptime %e field in s: a day-of-month
-// as either a single digit ("4"), a space followed by a digit (" 4"), or two digits
-// ("14"). Returns -1 if s does not start with a valid %e field.
-func spacePaddedDayLen(s string) int {
+// fracSecondsLen returns the byte length of a '.' followed by one or more digits at
+// the start of s, or 0 if s does not start with one.
+func fracSecondsLen(s string) int {
+	n := 1
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	if n == 1 || s[0] != '.' {
+		return 0
+	}
+	return n
+}
+
+// spacePaddedNumberLen returns the width of one or two digits with optional space
+// padding ("4", " 4", or "14"), or -1 if s does not start with such a field.
+func spacePaddedNumberLen(s string) int {
 	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
 	if s == "" {
 		return -1
@@ -505,11 +640,15 @@ var (
 		'f': "999999",
 		'H': "15",
 		'I': "03",
+		'k': "15",
+		'l': "03",
 		'j': "__2",
 		'm': "01",
 		'M': "04",
 		'p': "PM",
 		'S': "05",
+		'u': "Mon",
+		'w': "Mon",
 		'y': "06",
 		'Y': "2006",
 		'z': "-0700",

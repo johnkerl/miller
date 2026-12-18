@@ -50,7 +50,7 @@ func newFieldSplitter(options *cli.TReaderOptions) iFieldSplitter {
 	if options.IFSRegex == nil {
 		return &tIFSSplitter{ifs: options.IFS, allowRepeatIFS: options.AllowRepeatIFS}
 	}
-	return &tIFSRegexSplitter{ifsRegex: options.IFSRegex}
+	return &tIFSRegexSplitter{ifsRegex: options.IFSRegex, allowRepeatIFS: options.AllowRepeatIFS}
 }
 
 type tIFSSplitter struct {
@@ -66,10 +66,48 @@ func (s *tIFSSplitter) Split(input string) []string {
 	return fields
 }
 
+// tEscapedSeparatorSplitter splits a Markdown or box table row on the column
+// separator, except where the separator is escaped with a backslash, which is
+// how the Markdown and box writers emit a literal separator inside a cell
+// value. Escaped separators are unescaped in the returned fields; other
+// backslashes are left as they are.
+type tEscapedSeparatorSplitter struct {
+	separator string
+}
+
+func (s *tEscapedSeparatorSplitter) Split(input string) []string {
+	escaped := "\\" + s.separator
+	if !strings.Contains(input, escaped) {
+		return lib.SplitString(input, s.separator)
+	}
+	fields := make([]string, 0)
+	var field strings.Builder
+	for len(input) > 0 {
+		if strings.HasPrefix(input, escaped) {
+			field.WriteString(s.separator)
+			input = input[len(escaped):]
+		} else if strings.HasPrefix(input, s.separator) {
+			fields = append(fields, field.String())
+			field.Reset()
+			input = input[len(s.separator):]
+		} else {
+			field.WriteByte(input[0])
+			input = input[1:]
+		}
+	}
+	fields = append(fields, field.String())
+	return fields
+}
+
 type tIFSRegexSplitter struct {
-	ifsRegex *regexp.Regexp
+	ifsRegex       *regexp.Regexp
+	allowRepeatIFS bool
 }
 
 func (s *tIFSRegexSplitter) Split(input string) []string {
-	return lib.RegexCompiledSplitString(s.ifsRegex, input, -1)
+	fields := lib.RegexCompiledSplitString(s.ifsRegex, input, -1)
+	if s.allowRepeatIFS {
+		fields = lib.StripEmpties(fields) // left/right trim
+	}
+	return fields
 }

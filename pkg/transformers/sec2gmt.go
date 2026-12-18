@@ -2,6 +2,7 @@ package transformers
 
 import (
 	"fmt"
+	"math"
 	"os"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
@@ -135,6 +136,7 @@ func transformerSec2GMTParseCLI(
 type TransformerSec2GMT struct {
 	fieldNameList    []string
 	preDivide        float64
+	nanosPerUnit     int64
 	numDecimalPlaces int
 }
 
@@ -146,6 +148,7 @@ func NewTransformerSec2GMT(
 	tr := &TransformerSec2GMT{
 		fieldNameList:    lib.SplitString(fieldNames, ","),
 		preDivide:        preDivide,
+		nanosPerUnit:     int64(1.0e9 / preDivide),
 		numDecimalPlaces: numDecimalPlaces,
 	}
 	return tr, nil
@@ -163,6 +166,16 @@ func (tr *TransformerSec2GMT) Transform(
 		for _, fieldName := range tr.fieldNameList {
 			value := inrec.Get(fieldName)
 			if value != nil {
+				// Integer inputs, e.g. with --millis, are converted to integer
+				// nanoseconds so that no precision is lost by going through
+				// floating-point division.
+				if intval, ok := value.GetIntValue(); ok {
+					if nanos, ok := tr.intToNanoseconds(intval); ok {
+						newValue := mlrval.FromString(lib.Nsec2GMT(nanos, tr.numDecimalPlaces))
+						inrec.PutReference(fieldName, newValue)
+						continue
+					}
+				}
 				floatval, ok := value.GetNumericToFloatValue()
 				if ok {
 					newValue := mlrval.FromString(lib.Sec2GMT(
@@ -179,4 +192,14 @@ func (tr *TransformerSec2GMT) Transform(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
 	return nil
+}
+
+// intToNanoseconds scales an integer input to nanoseconds since the epoch. The
+// second return value is false if the result would overflow int64, in which
+// case the caller falls back to floating-point arithmetic.
+func (tr *TransformerSec2GMT) intToNanoseconds(intval int64) (int64, bool) {
+	if intval > math.MaxInt64/tr.nanosPerUnit || intval < math.MinInt64/tr.nanosPerUnit {
+		return 0, false
+	}
+	return intval * tr.nanosPerUnit, true
 }

@@ -22,7 +22,7 @@ Security fixes go into the latest Miller 6 release. Miller 5 (the C implementati
 
 ## Scope
 
-Miller can run external commands by design: the DSL `system` and `exec` functions, piped output redirects such as `tee | "command", $*`, and `--prepipe`/`--prepipex`. Running a Miller command line or DSL expression that you didn't write is equivalent to running a shell command you didn't write, so this isn't a vulnerability in itself.
+Miller can run external commands by design: the DSL `system` and `exec` functions, piped output redirects such as `tee | "command", $*`, `--prepipe`/`--prepipex`, and `mlr regtest`, which runs regression-test case files through the shell. Running a Miller command line or DSL expression that you didn't write is equivalent to running a shell command you didn't write, so this isn't a vulnerability in itself.
 
 To run Miller on command lines or DSL expressions from an untrusted source, use `--no-shell`, or set the `MLR_NO_SHELL` environment variable, which disables all of the above.
 

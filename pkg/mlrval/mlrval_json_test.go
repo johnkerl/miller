@@ -1,6 +1,7 @@
 package mlrval
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,5 +98,26 @@ func TestMarshalJSONFloatValidity(t *testing.T) {
 		actual, err := mv.marshalJSONFloat(false)
 		assert.Nil(t, err)
 		assert.Equal(t, c.expected, actual, "JSON marshal of %q", c.input)
+	}
+}
+
+// TestMarshalJSONNonFiniteFloats checks that infinities and NaN, which the JSON
+// grammar cannot represent as numbers, are written as JSON strings. Re-rendering
+// them as numbers would emit the same "+Inf", "-Inf" or "NaN" token that the
+// validity check above exists to reject.
+func TestMarshalJSONNonFiniteFloats(t *testing.T) {
+	cases := []struct {
+		value    float64
+		expected string
+	}{
+		{math.Inf(1), `"+Inf"`},
+		{math.Inf(-1), `"-Inf"`},
+		{math.NaN(), `"NaN"`},
+	}
+	for _, c := range cases {
+		mv := FromFloat(c.value)
+		actual, err := mv.marshalJSONFloat(false)
+		assert.Nil(t, err)
+		assert.Equal(t, c.expected, actual, "JSON marshal of %v", c.value)
 	}
 }

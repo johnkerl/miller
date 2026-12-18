@@ -64,6 +64,10 @@ func FinalizeReaderOptions(readerOptions *TReaderOptions) error {
 				return err
 			}
 			readerOptions.IFSRegex = regex
+			// Repeated whitespace is one separator, and leading/trailing
+			// whitespace (e.g. right-aligned numbers from wc or ls) is not
+			// a field, as with --ifs space --repifs.
+			readerOptions.AllowRepeatIFS = true
 		} else {
 			if allowRepeatIFS, ok := defaultAllowRepeatIFSes[readerOptions.InputFileFormat]; ok {
 				readerOptions.AllowRepeatIFS = allowRepeatIFS
@@ -995,6 +999,16 @@ var FileFormatFlagSection = FlagSection{
 			help: "Use GNU recutils (.rec) format for input data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "recutils"
+				*pargi += 1
+				return nil
+			},
+		},
+
+		{
+			name: "--recutils-arrays",
+			help: "Read repeated field names within a recutils record as an array of values in input order.",
+			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
+				options.ReaderOptions.RecutilsArrays = true
 				*pargi += 1
 				return nil
 			},
@@ -3840,6 +3854,16 @@ var OutputColorizationFlagSection = FlagSection{
 		},
 
 		{
+			name: "--pass-terminal-escapes",
+			help: "Leave ESC/BEL and other C0 controls in record keys/values intact when writing to a TTY. By default Miller caret-escapes them (like `cat -v`) so untrusted field data cannot drive the terminal.",
+			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
+				colorizer.SetPassThroughTerminalEscapes(true)
+				*pargi += 1
+				return nil
+			},
+		},
+
+		{
 			name:     "--always-color",
 			altNames: []string{"-C"},
 			help:     "Instructs Miller to colorize output even when it normally would not. Useful for piping output to `less -r`.",
@@ -4063,7 +4087,7 @@ var MiscFlagSection = FlagSection{
 
 		{
 			name: "--no-shell",
-			help: "Disable Miller's ability to run external commands: the DSL `system` and `exec` functions, piped redirects such as `tee | \"command\"`, and `--prepipe`/`--prepipex` all fail cleanly instead of executing. Equivalent to setting the `MLR_NO_SHELL` environment variable to a truthy value. Intended for running agent-constructed command lines (e.g. via `mlr mcp`) without also granting arbitrary command execution. Once disabled, shell-outs cannot be re-enabled for the rest of the process.",
+			help: "Disable Miller's ability to run external commands: the DSL `system` and `exec` functions, piped redirects such as `tee | \"command\"`, `--prepipe`/`--prepipex`, and the `regtest` terminal all fail cleanly instead of executing. Equivalent to setting the `MLR_NO_SHELL` environment variable to a truthy value. Intended for running agent-constructed command lines (e.g. via `mlr mcp`) without also granting arbitrary command execution. Once disabled, shell-outs cannot be re-enabled for the rest of the process.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				lib.DisableShellOut()
 				*pargi += 1

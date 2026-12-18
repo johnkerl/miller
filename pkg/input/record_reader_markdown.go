@@ -18,7 +18,7 @@ func NewRecordReaderMarkdown(
 		readerOptions:     readerOptions,
 		recordsPerBatch:   recordsPerBatch,
 		separatorMatcher:  regexp.MustCompile(`^\|[-\| ]+\|$`),
-		fieldSplitter:     newFieldSplitter(readerOptions),
+		fieldSplitter:     &tEscapedSeparatorSplitter{separator: "|"},
 		formatDisplayName: "Markdown",
 	}
 	if reader.readerOptions.UseImplicitHeader {

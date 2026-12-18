@@ -1,0 +1,1 @@
+mlr -i markdown -o markdown cat ${CASEDIR}/input

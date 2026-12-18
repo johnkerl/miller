@@ -23,6 +23,7 @@ var joinOptions = []OptionSpec{
 	{Flag: "--lk", Aliases: []string{"--left-keep-field-names"}, Arg: "{a,b,c}", Type: "csv-list", Desc: "If supplied, this means keep only the specified field names from the left file. Automatically includes the join-field name(s). Helpful for when you only want a limited subset of information from the left file. Tip: you can use --lk \"\": this means the left file becomes solely a row-selector for the input files."},
 	{Flag: "--lp", Arg: "{text}", Type: "string", Desc: "Additional prefix for non-join output field names from the left file. Applies to paired and unpaired output records."},
 	{Flag: "--rp", Arg: "{text}", Type: "string", Desc: "Additional prefix for non-join output field names from the right file(s). Applies to paired and unpaired output records."},
+	{Flag: "--rp-list", Arg: "{prefix1,prefix2,...}", Type: "csv-list", Desc: "Prefixes for non-join fields by right input file, in command-line order. The last prefix is used for any remaining files."},
 	{Flag: "--np", Type: "bool", Desc: "Do not emit paired records."},
 	{Flag: "--ul", Type: "bool", Desc: "Emit unpaired records from the left file."},
 	{Flag: "--ur", Type: "bool", Desc: "Emit unpaired records from the right file(s)."},
@@ -47,8 +48,8 @@ var JoinSetup = TransformerSetup{
 // and we bag up the option-variables into this data structure.
 
 type tJoinOptions struct {
-	leftPrefix  string
-	rightPrefix string
+	leftPrefix    string
+	rightPrefixes []string
 
 	outputJoinFieldNames []string
 	leftKeepFieldNames   []string
@@ -71,8 +72,8 @@ type tJoinOptions struct {
 
 func newJoinOptions() *tJoinOptions {
 	return &tJoinOptions{
-		leftPrefix:  "",
-		rightPrefix: "",
+		leftPrefix:    "",
+		rightPrefixes: nil,
 
 		outputJoinFieldNames: nil,
 		leftKeepFieldNames:   nil,
@@ -210,10 +211,15 @@ func transformerJoinParseCLI(
 				return nil, err
 			}
 
-		case "--rp":
-			opts.rightPrefix, err = cli.VerbGetStringArg(verb, opt, args, &argi, argc)
+		case "--rp", "--rp-list":
+			prefix, err := cli.VerbGetStringArg(verb, opt, args, &argi, argc)
 			if err != nil {
 				return nil, err
+			}
+			if opt == "--rp-list" {
+				opts.rightPrefixes = strings.Split(prefix, ",")
+			} else {
+				opts.rightPrefixes = []string{prefix}
 			}
 
 		case "--np":
@@ -617,6 +623,15 @@ func (tr *TransformerJoin) ingestLeftFile() error {
 	return nil
 }
 
+func (opts *tJoinOptions) rightPrefixForFile(fileNum int64) string {
+	if len(opts.rightPrefixes) == 0 {
+		return ""
+	}
+	// Generated records can have FILENUM zero. Named inputs start at one.
+	fileNum = min(max(fileNum, 1), int64(len(opts.rightPrefixes)))
+	return opts.rightPrefixes[fileNum-1]
+}
+
 // This helper method is used by the half-streaming/unsorted join, as well as
 // the doubly-streaming/sorted join.
 
@@ -626,6 +641,7 @@ func (tr *TransformerJoin) formAndEmitPairs(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 ) {
 	////fmt.Println("-- pairs start") // VERBOSE
+	rightPrefix := tr.opts.rightPrefixForFile(rightRecordAndContext.Context.FILENUM)
 	// Loop over each to-be-paired-with record from the left file.
 	for _, leftRecordAndContext := range leftRecordsAndContexts {
 		////fmt.Println("-- pairs pe") // VERBOSE
@@ -660,7 +676,7 @@ func (tr *TransformerJoin) formAndEmitPairs(
 		for pr := rightrec.Head; pr != nil; pr = pr.Next {
 			_, ok := tr.rightFieldNameSet[pr.Key]
 			if !ok {
-				key := tr.opts.rightPrefix + pr.Key
+				key := rightPrefix + pr.Key
 				outrec.PutCopy(key, pr.Value)
 			}
 		}
@@ -726,7 +742,7 @@ func (tr *TransformerJoin) transformRightUnpairedRecord(
 	inrecAndContext *types.RecordAndContext,
 ) *types.RecordAndContext {
 	return tr.transformUnpairedRecord(
-		inrecAndContext, tr.opts.rightJoinFieldNames, tr.opts.rightPrefix,
+		inrecAndContext, tr.opts.rightJoinFieldNames, tr.opts.rightPrefixForFile(inrecAndContext.Context.FILENUM),
 	)
 }
 

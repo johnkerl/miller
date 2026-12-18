@@ -1,0 +1,3 @@
+{"id":"req-001","model":"model-a","usage":{"input_tokens":1200,"output_tokens":310},"latency_ms":842}
+{"id":"req-002","model":"model-b","usage":{"input_tokens":450,"output_tokens":95},"latency_ms":391}
+{"id":"req-003","model":"model-a","usage":{"input_tokens":2300,"output_tokens":780},"latency_ms":1630}

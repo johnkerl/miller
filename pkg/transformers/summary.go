@@ -68,8 +68,8 @@ var summaryDefaultSummarizerNames = []string{
 }
 
 var summaryOptions = []OptionSpec{
-	{Flag: "-a", Arg: "{mean,sum,etc.}", Type: "enum", Desc: "Use only the specified summarizers.", Values: []string{"field_type", "count", "null_count", "distinct_count", "mode", "sum", "mean", "stddev", "var", "skewness", "minlen", "maxlen", "min", "p25", "median", "p75", "max", "iqr", "lof", "lif", "uif", "uof"}},
-	{Flag: "-x", Arg: "{mean,sum,etc.}", Type: "enum", Desc: "Use all summarizers except the specified ones.", Values: []string{"field_type", "count", "null_count", "distinct_count", "mode", "sum", "mean", "stddev", "var", "skewness", "minlen", "maxlen", "min", "p25", "median", "p75", "max", "iqr", "lof", "lif", "uif", "uof"}},
+	{Flag: "-a", Arg: "{mean,sum,etc.}", Type: "enum", Desc: "Use only the specified summarizers.", CommaSeparated: true, Values: []string{"field_type", "count", "null_count", "distinct_count", "mode", "sum", "mean", "stddev", "var", "skewness", "minlen", "maxlen", "min", "p25", "median", "p75", "max", "iqr", "lof", "lif", "uif", "uof"}},
+	{Flag: "-x", Arg: "{mean,sum,etc.}", Type: "enum", Desc: "Use all summarizers except the specified ones.", CommaSeparated: true, Values: []string{"field_type", "count", "null_count", "distinct_count", "mode", "sum", "mean", "stddev", "var", "skewness", "minlen", "maxlen", "min", "p25", "median", "p75", "max", "iqr", "lof", "lif", "uif", "uof"}},
 	{Flag: "--all", Type: "bool", Desc: "Use all available summarizers."},
 	{Flag: "--transpose", Type: "bool", Desc: "Show output with field names as column names."},
 }
@@ -333,13 +333,20 @@ func (tr *TransformerSummary) ingest(
 			}
 		}
 
+		// Empty and JSON-null values are counted by null_count, but they
+		// shouldn't take part in min, max, or the percentiles.
+		isNull := pe.Value.IsVoid() || pe.Value.IsNull()
+
 		for _, info := range allSummarizerInfos {
 			if info.stype == stAccumulator && tr.summarizerNames[info.name] {
+				if isNull && (info.name == "min" || info.name == "max") {
+					continue
+				}
 				fieldSummary.accumulators[info.name].Ingest(pe.Value)
 			}
 		}
 
-		if tr.hasAnyPercentiles {
+		if tr.hasAnyPercentiles && !isNull {
 			fieldSummary.percentileKeeper.Ingest(pe.Value)
 		}
 	}

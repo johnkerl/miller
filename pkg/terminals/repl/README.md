@@ -29,7 +29,7 @@ Using the REPL, by contrast, you get interactive control over those same steps:
 
 At this REPL prompt you can enter any Miller DSL expression.  REPL-only statements (non-DSL statements) start with `:`, such as `:help` or `:quit`.  Type `:help` to see more about your options.
 
-No command-line-history-editing feature is built in but `rlwrap mlr repl` is a delight. You may need `brew install rlwrap`, `sudo apt-get install rlwrap`, etc. depending on your platform.
+No command-line-history-editing feature is built in but `rlwrap mlr repl` is a delight. You may need `brew install rlwrap`, `sudo apt-get install rlwrap`, `sudo zypper install rlwrap`, etc. depending on your platform.
 
 The input "record" by default is the empty map but you can do things like `$x=3`, or `unset $y`, or `$* = {"x": 3, "y": 4}` to populate it. Or, `:open foo.dat` followed by `:read` to populate it from a data file.
 

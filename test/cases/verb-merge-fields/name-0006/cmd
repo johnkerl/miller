@@ -1,0 +1,1 @@
+mlr merge-fields -a null_count,count -f a_in_x,a_out_x -o a test/input/merge-fields-null-count.dkvp

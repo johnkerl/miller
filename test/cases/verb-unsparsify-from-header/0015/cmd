@@ -1,0 +1,1 @@
+mlr --icsv --ojsonl --ragged cat -N extra then reorder -f b then unsparsify --only-header --fill-with missing ${CASEDIR}/first.csv ${CASEDIR}/second.csv

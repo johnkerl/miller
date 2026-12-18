@@ -1,0 +1,1 @@
+mlr --csv nest --ivar semicolon -f value test/input/composite-keys.csv

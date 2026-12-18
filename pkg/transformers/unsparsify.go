@@ -17,6 +17,7 @@ var unsparsifyOptions = []OptionSpec{
 	{Flag: "--fill-with", Arg: "{filler string}", Type: "string", Desc: "What to fill absent fields with. Defaults to the empty string."},
 	{Flag: "-f", Arg: "{a,b,c}", Type: "csv-list", Desc: "Specify field names to be operated on; others are not modified and operation is streaming."},
 	{Flag: "--from-header", Type: "bool", Desc: "Operate on the field names from the header line of the current input file; others are not modified and operation is streaming. Use this with --ragged to fill in the trailing fields of data lines which are shorter than the header line. Applies to CSV, TSV, CSV-lite, PPRINT, and markdown input, and does nothing for input formats without a header line. Can be used with -f."},
+	{Flag: "--only-header", Type: "bool", Desc: "Stream records with exactly the fields in each input header, in header order. Fill missing fields and discard extra fields. Uses the reader's field names, including implicit headers. Has no effect on formats without headers. Incompatible with -f."},
 }
 
 var UnsparsifySetup = TransformerSetup{
@@ -65,6 +66,7 @@ func transformerUnsparsifyParseCLI(
 	fillerString := ""
 	var specifiedFieldNames []string = nil
 	fromHeader := false
+	onlyHeader := false
 
 	var err error
 	for argi < argc /* variable increment: 1 or 2 depending on flag */ {
@@ -96,6 +98,9 @@ func transformerUnsparsifyParseCLI(
 
 		case "--from-header":
 			fromHeader = true
+		case "--only-header":
+			fromHeader = true
+			onlyHeader = true
 
 		default:
 			return nil, cli.VerbErrorf(verb, "option \"%s\" not recognized", opt)
@@ -103,6 +108,9 @@ func transformerUnsparsifyParseCLI(
 	}
 
 	*pargi = argi
+	if onlyHeader && specifiedFieldNames != nil {
+		return nil, cli.VerbErrorf(verb, "--only-header and -f cannot be used together")
+	}
 	if !doConstruct { // All transformers must do this for main command-line parsing
 		return nil, nil
 	}
@@ -116,6 +124,7 @@ func transformerUnsparsifyParseCLI(
 		return nil, err
 	}
 
+	transformer.onlyHeader = onlyHeader
 	return transformer, nil
 }
 
@@ -124,6 +133,7 @@ type TransformerUnsparsify struct {
 	recordsAndContexts    []*types.RecordAndContext
 	fieldNamesSeen        *lib.OrderedMap[string]
 	fromHeader            bool
+	onlyHeader            bool
 	recordTransformerFunc RecordTransformerFunc
 }
 
@@ -213,10 +223,19 @@ func (tr *TransformerUnsparsify) transformStreaming(
 		// With --ragged, a CSV data line shorter than the header line yields a
 		// record without the trailing keys. The reader puts the header in the
 		// context so we can fill them in here, without retaining records.
-		if tr.fromHeader {
-			for _, key := range inrecAndContext.Context.HeaderFieldNames {
+		header := inrecAndContext.Context.HeaderFieldNames
+		if tr.fromHeader && header != nil {
+			for _, key := range header {
 				if !inrec.Has(key) {
 					inrec.PutCopy(key, tr.fillerMlrval)
+				} else if tr.onlyHeader {
+					inrec.MoveToTail(key)
+				}
+			}
+			if tr.onlyHeader {
+				// The header fields are now at the tail in header order.
+				for inrec.FieldCount > int64(len(header)) {
+					inrec.Unlink(inrec.Head)
 				}
 			}
 		}

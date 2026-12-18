@@ -1,0 +1,1 @@
+mlr --opprint stats2 -a linreg-ols,r2 --fit -f x,y test/input/nullvals.dkvp

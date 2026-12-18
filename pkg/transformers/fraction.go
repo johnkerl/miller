@@ -215,7 +215,7 @@ func (tr *TransformerFraction) Transform(
 			}
 			for _, fractionFieldName := range tr.fractionFieldNames {
 				value := inrec.Get(fractionFieldName)
-				if value != nil {
+				if value != nil && !value.IsVoid() { // empty values are skipped
 					value.AssertNumeric() // may fatal the process
 					sum := sumsForGroup[fractionFieldName]
 					if sum == nil { // First value for group
@@ -243,7 +243,13 @@ func (tr *TransformerFraction) Transform(
 
 				for _, fractionFieldName := range tr.fractionFieldNames {
 					value := outrec.Get(fractionFieldName)
-					if value != nil {
+					if value != nil && value.IsVoid() {
+						// Empty in, empty out; the sums don't include it.
+						outrec.PutCopy(
+							fractionFieldName+tr.outputFieldNameSuffix,
+							mlrval.VOID,
+						)
+					} else if value != nil {
 						value.AssertNumeric() // may fatal the process
 
 						var numerator *mlrval.Mlrval

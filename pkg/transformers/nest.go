@@ -24,7 +24,8 @@ var nestOptions = []OptionSpec{
 	{Flag: "--across-records", Type: "bool", Desc: "Explode/implode across records. One of --across-records or --across-fields is required."},
 	{Flag: "--across-fields", Type: "bool", Desc: "Explode/implode across fields. One of --across-records or --across-fields is required."},
 	{Flag: "-f", Arg: "{field name}", Type: "string", Desc: "Required field name to operate on."},
-	{Flag: "-r", Arg: "{field names}", Type: "regex", Desc: "Like -f but treat arguments as a regular expression. Match all field names and operate on each in record order. Example: -r '^[xy]$'."},
+	{Flag: "-r", Arg: "{field names}", Type: "regex", Desc: "Regular expression for field names. With --explode, operate on each match. With --implode --values --across-fields, join nonempty matching values in record order."},
+	{Flag: "-o", Arg: "{field name}", Type: "string", Desc: "Output field for --implode --values --across-fields -r. Defaults to the pattern text."},
 	{Flag: "--nested-fs", Arg: "{string}", Type: "string", Desc: "Field separator for nested values. Defaults to \";\"."},
 	{Flag: "--nested-ps", Arg: "{string}", Type: "string", Desc: "Pair separator for nested key-value pairs. Defaults to \":\"."},
 	{Flag: "--evar", Arg: "{string}", Type: "string", Desc: "Shorthand for --explode --values --across-records --nested-fs {string}."},
@@ -109,6 +110,7 @@ func transformerNestParseCLI(
 
 	// Parse local flags
 	fieldName := ""
+	outputName := ""
 	doRegexes := false
 	nestedFS := ";"
 	nestedPS := ":"
@@ -150,6 +152,16 @@ func transformerNestParseCLI(
 				return nil, err
 			}
 			fieldName = s
+
+		case "-o":
+			s, err := cli.VerbGetStringArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			if s == "" {
+				return nil, cli.VerbErrorf(verb, "-o requires a nonempty output field name")
+			}
+			outputName = s
 
 		case "--explode", "-e":
 			doExplode = true
@@ -250,8 +262,11 @@ func transformerNestParseCLI(
 		transformerNestUsage(os.Stderr)
 		return nil, fmt.Errorf("%s %s: --implode with --pairs doesn't make sense", "mlr", verb)
 	}
-	if doRegexes && !doExplode {
-		return nil, fmt.Errorf("mlr nest: -r is only supported with --explode, not --implode")
+	if doRegexes && !doExplode && !doAcrossFields {
+		return nil, cli.VerbErrorf(verb, "-r with --implode requires --across-fields")
+	}
+	if outputName != "" && (doExplode || !doRegexes) {
+		return nil, cli.VerbErrorf(verb, "-o requires --implode --values --across-fields -r")
 	}
 
 	*pargi = argi
@@ -270,6 +285,13 @@ func transformerNestParseCLI(
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if doRegexes && !doExplode {
+		transformer.recordTransformerFunc = transformer.implodeMatchingFields
+		if outputName != "" {
+			transformer.fieldName = outputName
+		}
 	}
 
 	return transformer, nil
@@ -615,6 +637,42 @@ func (tr *TransformerNest) implodeValuesAcrossFields(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
+}
+
+// Join matching fields in record order. Rename uses the existing output slot when present.
+func (tr *TransformerNest) implodeMatchingFields(
+	inrecAndContext *types.RecordAndContext,
+	outputRecordsAndContexts *[]*types.RecordAndContext,
+	inputDownstreamDoneChannel <-chan bool,
+	outputDownstreamDoneChannel chan<- bool,
+) error {
+	if !inrecAndContext.EndOfStream {
+		record := inrecAndContext.Record
+		var first *mlrval.MlrmapEntry
+		var values []string
+		for entry := record.Head; entry != nil; {
+			next := entry.Next
+			if tr.fieldRegex.MatchString(entry.Key) {
+				if !entry.Value.IsEmptyString() {
+					values = append(values, entry.Value.String())
+				}
+				if first == nil {
+					first = entry
+				} else {
+					record.Unlink(entry)
+				}
+			}
+			entry = next
+		}
+		if first != nil {
+			first.Value = mlrval.FromString(strings.Join(values, tr.nestedFS))
+			if first.Key != tr.fieldName {
+				record.Rename(first.Key, tr.fieldName)
+			}
+		}
+	}
+	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
 	return nil
 }
 

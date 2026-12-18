@@ -78,7 +78,7 @@ func exitOnError(err error, wantJSON bool) {
 	switch {
 	case errors.Is(err, cli.ErrHelpRequested):
 		os.Exit(0)
-	case errors.Is(err, cli.ErrUsagePrinted):
+	case errors.Is(err, cli.ErrUsagePrinted), errors.Is(err, cli.ErrErrorsPrinted):
 		os.Exit(1)
 	case errors.As(err, &exitRequest):
 		os.Exit(exitRequest.Code)

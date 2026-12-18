@@ -162,6 +162,25 @@ func TestBIF_mod_exp_small_exponents(t *testing.T) {
 	}
 }
 
+func TestBIF_modulus_ints(t *testing.T) {
+	cases := []struct {
+		a, b, want int64
+	}{
+		{3, 7, 3},
+		{-3, 7, 4},
+		{3, -7, -4},
+		{-3, -7, -3},
+		{-14, 7, 0},
+		{14, -7, 0},
+		{0, -1, 0},
+	}
+	for _, c := range cases {
+		intval, ok := BIF_modulus(mlrval.FromInt(c.a), mlrval.FromInt(c.b)).GetIntValue()
+		assert.True(t, ok)
+		assert.Equal(t, c.want, intval, "%d %% %d", c.a, c.b)
+	}
+}
+
 func TestBIF_mod_ops_zero_modulus(t *testing.T) {
 	a := mlrval.FromInt(5)
 	b := mlrval.FromInt(3)
@@ -232,4 +251,23 @@ func TestBIF_roundm_large_ints(t *testing.T) {
 	floatval, ok := BIF_roundm(mlrval.FromInt(math.MaxInt64), mlrval.FromInt(10)).GetFloatValue()
 	assert.True(t, ok)
 	assert.Equal(t, 9223372036854775810.0, floatval)
+}
+
+func TestBIF_divide_min_int_by_minus_one(t *testing.T) {
+	// -math.MinInt64 does not fit in an int, so it overflows to float.
+	floatval, ok := BIF_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(-1)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775808.0, floatval)
+
+	floatval, ok = BIF_int_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(-1)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775808.0, floatval)
+
+	// Neighbors still divide exactly.
+	intval, ok := BIF_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MinInt64), intval)
+	intval, ok = BIF_int_divide(mlrval.FromInt(math.MinInt64+1), mlrval.FromInt(-1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MaxInt64), intval)
 }

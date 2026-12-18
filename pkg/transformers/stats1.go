@@ -1,7 +1,6 @@
 package transformers
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -17,8 +16,12 @@ import (
 
 const verbNameStats1 = "stats1"
 
+func stats1AccumulatorOptionValues() []string {
+	return append(utils.Stats1AccumulatorNames(), "median")
+}
+
 var stats1Options = []OptionSpec{
-	{Flag: "-a", Arg: "{sum,count,...}", Type: "enum", Desc: "Names of accumulators: one or more of the listed values. Also accepts median (same as p50) and percentiles p{n} for n in 0..100, e.g. p10 p25.2 p50 p98 p100.", Values: []string{"count", "null_count", "distinct_count", "mode", "antimode", "sum", "mean", "mad", "var", "stddev", "meaneb", "skewness", "kurtosis", "min", "max", "minlen", "maxlen"}},
+	{Flag: "-a", Arg: "{sum,count,...}", Type: "enum", Desc: "Names of accumulators: one or more of the listed values. Also accepts median (same as p50) and percentiles p{n} for n in 0..100, e.g. p10 p25.2 p50 p98 p100.", CommaSeparated: true, Values: stats1AccumulatorOptionValues()},
 	{Flag: "-f", Arg: "{a,b,c}", Type: "csv-list", Desc: "Value-field names on which to compute statistics."},
 	{Flag: "--fr", Arg: "{regex}", Type: "regex", Desc: "Regex for value-field names on which to compute statistics (compute statistics on values in all field names matching the regex)."},
 	{Flag: "--fx", Arg: "{regex}", Type: "regex", Desc: "Inverted regex for value-field names on which to compute statistics (compute statistics on values in all field names not matching the regex)."},
@@ -426,8 +429,6 @@ func (tr *TransformerStats1) handleInputRecordNonWindowed(
 ) {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	var groupingKey string
 	var groupByFieldValues *lib.OrderedMap[*mlrval.Mlrval] // OrderedMap[string]*mlrval.Mlrval
 	var ok bool
@@ -486,8 +487,6 @@ func (tr *TransformerStats1) handleInputRecordWindowed(
 ) {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	var groupingKey string
 	var groupByFieldValues *lib.OrderedMap[*mlrval.Mlrval] // OrderedMap[string]*mlrval.Mlrval
 	var ok bool
@@ -572,10 +571,7 @@ func (tr *TransformerStats1) buildWindowEntry(
 	return windowEntry
 }
 
-// E.g. if grouping by "a" and "b", and the current record has a=circle,
-// b=blue, then groupingKey is the string "circle,blue".  For grouping without
-// regexed group-by field names, the group-by field names/values are the same
-// on every record.
+// Without regexes, the group-by field names are the same on every record.
 func (tr *TransformerStats1) getGroupingKeyWithoutRegexes(
 	inrec *mlrval.Mlrmap,
 ) (
@@ -602,10 +598,7 @@ func (tr *TransformerStats1) buildGroupByFieldValuesWithoutRegexes(
 	return groupByFieldValues, true
 }
 
-// E.g. if grouping by "a" and "b", and the current record has a=circle,
-// b=blue, then groupingKey is the string "circle,blue".  For grouping with
-// regexed group-by field names, the group-by field names/values may or may not
-// be the same on every record.
+// With regexes, the group-by field names can vary between records.
 func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 	inrec *mlrval.Mlrmap,
 ) (
@@ -614,7 +607,7 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 	ok bool,
 ) {
 
-	var buffer bytes.Buffer
+	var key mlrval.GroupingKeyBuilder
 	groupByFieldValues = lib.NewOrderedMap[*mlrval.Mlrval]()
 	for pe := inrec.Head; pe != nil; pe = pe.Next {
 		groupByFieldName := pe.Key
@@ -627,13 +620,10 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 		tr.groupByFieldNamesForOutput.Put(groupByFieldName, true)
 
 		groupByFieldValue := pe.Value.Copy()
-		if !groupByFieldValues.IsEmpty() {
-			buffer.WriteString(",")
-		}
-		buffer.WriteString(groupByFieldValue.String())
+		key.Add(groupByFieldValue.String())
 		groupByFieldValues.Put(groupByFieldName, groupByFieldValue)
 	}
-	groupingKey = buffer.String()
+	groupingKey = key.String()
 
 	return groupingKey, groupByFieldValues, true
 }
@@ -671,6 +661,9 @@ func (tr *TransformerStats1) ingestWithoutValueFieldRegexes(
 				if accumulatorName != "null_count" {
 					continue
 				}
+			}
+			if valueFieldValue.IsNull() && skipsJSONNull(accumulatorName) {
+				continue
 			}
 			namedAccumulator.Ingest(valueFieldValue)
 		}
@@ -717,9 +710,17 @@ func (tr *TransformerStats1) ingestWithValueFieldRegexes(
 					continue
 				}
 			}
+			if valueFieldValue.IsNull() && skipsJSONNull(accumulatorName) {
+				continue
+			}
 			namedAccumulator.Ingest(valueFieldValue)
 		}
 	}
+}
+
+// As in summary, JSON null is counted by null_count but kept out of min, max, and the percentiles.
+func skipsJSONNull(accumulatorName string) bool {
+	return accumulatorName == "min" || accumulatorName == "max" || utils.IsStats1PercentileName(accumulatorName)
 }
 
 func (tr *TransformerStats1) matchGroupByFieldName(

@@ -66,3 +66,59 @@ func TestGetKeysExcept(t *testing.T) {
 	exceptions["b"] = true
 	assert.Equal(t, mlrmap.GetKeysExcept(exceptions), []string{})
 }
+
+func TestSelectedValueGroupingKeys(t *testing.T) {
+	fields := []string{"a", "b"}
+	seen := make(map[string]bool)
+	for _, pair := range [][2]string{
+		{"a,b", "c"}, {"a", "b,c"},
+		{",", ""}, {"", ","},
+		{"a\x00b", "c"}, {"a", "b\x00c"},
+	} {
+		record := NewMlrmap()
+		record.PutReference("a", FromString(pair[0]))
+		record.PutReference("b", FromString(pair[1]))
+
+		key, ok := record.GetSelectedValuesJoined(fields)
+		assert.True(t, ok)
+		assert.False(t, seen[key], "duplicate key for %q", pair)
+		seen[key] = true
+
+		otherKey, values, ok := record.GetSelectedValuesAndJoined(fields)
+		assert.True(t, ok)
+		assert.Equal(t, key, otherKey)
+		assert.Equal(t, pair[0], values[0].String())
+		assert.Equal(t, pair[1], values[1].String())
+	}
+}
+
+func TestJoinedGroupingKeys(t *testing.T) {
+	seen := make(map[string]map[string]bool)
+	for _, pair := range [][2]string{
+		{"a,b", "c"}, {"a", "b,c"},
+		{",", ""}, {"", ","},
+	} {
+		byValue := NewMlrmap()
+		byValue.PutReference("a", FromString(pair[0]))
+		byValue.PutReference("b", FromString(pair[1]))
+		byValue.PutReference("x", FromString("x"))
+
+		byKey := NewMlrmap()
+		byKey.PutReference(pair[0], FromString("v"))
+		byKey.PutReference(pair[1], FromString("v"))
+		byKey.PutReference("x", FromString("x"))
+
+		for name, key := range map[string]string{
+			"GetValuesJoined":       byValue.GetValuesJoined(),
+			"GetValuesJoinedExcept": byValue.GetValuesJoinedExcept(byValue.GetEntry("x")),
+			"GetKeysJoined":         byKey.GetKeysJoined(),
+			"GetKeysJoinedExcept":   byKey.GetKeysJoinedExcept(byKey.GetEntry("x")),
+		} {
+			if seen[name] == nil {
+				seen[name] = make(map[string]bool)
+			}
+			assert.False(t, seen[name][key], "%s: duplicate key for %q", name, pair)
+			seen[name][key] = true
+		}
+	}
+}

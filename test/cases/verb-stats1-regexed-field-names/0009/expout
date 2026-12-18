@@ -1,0 +1,18 @@
+[
+{
+  "g": "a",
+  "x_null_count": 2,
+  "x_min": "",
+  "x_max": "",
+  "x_p25": "",
+  "x_median": ""
+},
+{
+  "g": "b",
+  "x_null_count": 1,
+  "x_min": 1,
+  "x_max": 3,
+  "x_p25": 1,
+  "x_median": 2
+}
+]

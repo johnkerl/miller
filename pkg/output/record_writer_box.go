@@ -29,7 +29,7 @@ func NewRecordWriterBox(writerOptions *cli.TWriterOptions) (*RecordWriterPPRINT,
 
 // escapeBoxValue escapes a literal box-drawing vertical bar in a cell value
 // so it can't be mistaken for a column boundary. As with Markdown's analogous
-// "|" escaping, this is output-only: box-format input does not unescape it.
+// "|" escaping, box-format input unescapes it.
 func escapeBoxValue(value string) string {
 	return strings.ReplaceAll(value, "│", "\\│")
 }
