@@ -90,6 +90,9 @@ func transformerTopParseCLI(
 			if err != nil {
 				return nil, err
 			}
+			if topCount < 0 {
+				return nil, cli.VerbErrorf(verb, "-n must be non-negative; got %d", topCount)
+			}
 		case "-f":
 			valueFieldNames, err = cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
 			if err != nil {
@@ -131,7 +134,7 @@ func transformerTopParseCLI(
 		return nil, nil
 	}
 
-	transformer, _ := NewTransformerTop(
+	transformer, err := NewTransformerTop(
 		topCount,
 		valueFieldNames,
 		groupByFieldNames,
@@ -139,6 +142,9 @@ func transformerTopParseCLI(
 		doMax,
 		outputFieldName,
 	)
+	if err != nil {
+		return nil, err
+	}
 
 	return transformer, nil
 }
@@ -165,6 +171,9 @@ func NewTransformerTop(
 	doMax bool,
 	outputFieldName string,
 ) (*TransformerTop, error) {
+	if topCount < 0 {
+		return nil, cli.VerbErrorf(verbNameTop, "-n must be non-negative; got %d", topCount)
+	}
 
 	tr := &TransformerTop{
 		topCount:          topCount,
