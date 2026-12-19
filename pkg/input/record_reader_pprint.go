@@ -158,7 +158,7 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
 	scannerStop := make(chan struct{})
-	scannerDone := make(chan bool, 1)
+	scannerDone := make(chan lineReaderResult, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(
 			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
@@ -175,7 +175,7 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 		}
 	}
 	close(scannerStop)
-	<-scannerDone
+	(<-scannerDone).finish(filename, reader.errorTracker, errorChannel)
 }
 
 func (reader *RecordReaderPprintFixedSplit) getRecords(
@@ -415,7 +415,7 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 	lineReader := NewLineReader(handle, reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
 	scannerStop := make(chan struct{})
-	scannerDone := make(chan bool, 1)
+	scannerDone := make(chan lineReaderResult, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(
 			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
@@ -432,7 +432,7 @@ func (reader *RecordReaderPprintBarredOrMarkdown) processHandle(
 		}
 	}
 	close(scannerStop)
-	<-scannerDone
+	(<-scannerDone).finish(filename, reader.errorTracker, errorChannel)
 }
 
 func getRecordBatchExplicitPprintHeader(

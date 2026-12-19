@@ -2,6 +2,7 @@ package input
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"io"
 	"os"
@@ -435,4 +436,29 @@ func TestOtherReadersMultiErrorMode(t *testing.T) {
 			t.Fatalf("got %d errors, want 2: %q", got, stderr)
 		}
 	})
+}
+
+func TestLineReadersReportTruncatedGzip(t *testing.T) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := io.WriteString(w, "a\n1\n2\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "short.gz")
+	// Leave complete lines in the last batch, but truncate the gzip trailer.
+	if err := os.WriteFile(path, buf.Bytes()[:buf.Len()-1], 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, format := range []string{"tsv", "csvlite", "pprint"} {
+		t.Run(format, func(t *testing.T) {
+			records, _, errs := runReaderWithCapturedStderr(t, format, 0, []string{path})
+			if records != 2 || len(errs) != 1 || !errors.Is(errs[0], io.ErrUnexpectedEOF) {
+				t.Fatalf("got %d records and %v, want 2 records and unexpected EOF", records, errs)
+			}
+		})
+	}
 }

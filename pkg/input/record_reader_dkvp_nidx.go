@@ -119,7 +119,7 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
 	scannerStop := make(chan struct{})
-	scannerDone := make(chan bool, 1)
+	scannerDone := make(chan lineReaderResult, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(
 			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
@@ -136,7 +136,7 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 		}
 	}
 	close(scannerStop)
-	<-scannerDone
+	(<-scannerDone).finish(filename, reader.errorTracker, errorChannel)
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.
