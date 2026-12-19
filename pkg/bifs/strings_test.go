@@ -74,3 +74,40 @@ func TestBIF_format(t *testing.T) {
 	output = BIF_format([]*mlrval.Mlrval{mlrval.FromString("{0}"), mlrval.FromString("a")})
 	assert.True(t, output.IsError())
 }
+
+func TestBIF_leftpadRightpadEmptyPad(t *testing.T) {
+	cases := []struct {
+		name      string
+		input     *mlrval.Mlrval
+		targetLen int64
+		pad       string
+		want      string
+	}{
+		{"shorter than target", mlrval.FromString("a"), 5, "", "a"},
+		{"equal to target", mlrval.FromString("abc"), 3, "", "abc"},
+		{"empty input zero target", mlrval.FromString(""), 0, "", ""},
+		{"int input", mlrval.FromInt(42), 5, "", "42"},
+		{"longer than target", mlrval.FromString("abcdef"), 3, "", "abcdef"},
+	}
+
+	for _, tc := range cases {
+		t.Run("leftpad/"+tc.name, func(t *testing.T) {
+			out := BIF_leftpad(tc.input, mlrval.FromInt(tc.targetLen), mlrval.FromString(tc.pad))
+			s, ok := out.GetStringValue()
+			assert.True(t, ok)
+			assert.Equal(t, tc.want, s)
+		})
+		t.Run("rightpad/"+tc.name, func(t *testing.T) {
+			out := BIF_rightpad(tc.input, mlrval.FromInt(tc.targetLen), mlrval.FromString(tc.pad))
+			s, ok := out.GetStringValue()
+			assert.True(t, ok)
+			assert.Equal(t, tc.want, s)
+		})
+	}
+
+	// Normal padding still works as expected.
+	assert.Equal(t, "***ab", BIF_leftpad(mlrval.FromString("ab"), mlrval.FromInt(5), mlrval.FromString("*")).String())
+	assert.Equal(t, "ab***", BIF_rightpad(mlrval.FromString("ab"), mlrval.FromInt(5), mlrval.FromString("*")).String())
+	assert.Equal(t, "XYabcdefg", BIF_leftpad(mlrval.FromString("abcdefg"), mlrval.FromInt(10), mlrval.FromString("XY")).String())
+	assert.Equal(t, "abcdefgXY", BIF_rightpad(mlrval.FromString("abcdefg"), mlrval.FromInt(10), mlrval.FromString("XY")).String())
+}
