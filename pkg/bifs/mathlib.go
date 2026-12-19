@@ -327,33 +327,46 @@ func mlr_roundm(x, m float64) float64 {
 func roundm_f_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	x := input1.AcquireIntValue()
 	m := input2.AcquireIntValue()
-	if m != 0 && m != math.MinInt64 && x != math.MinInt64 {
-		q := x / m
-		r := x % m
-		absr, absm := r, m
-		if absr < 0 {
-			absr = -absr
-		}
-		if absm < 0 {
-			absm = -absm
-		}
-		if absr >= absm-absr {
-			if (x < 0) != (m < 0) {
-				q--
-			} else {
-				q++
-			}
-		}
-		if q == 0 {
-			return mlrval.FromInt(0)
-		}
-		product := q * m
-		if product/q == m && (q != -1 || m != math.MinInt64) {
-			return mlrval.FromInt(product)
-		}
-		return mlrval.FromFloat(float64(q) * float64(m))
+	if m == 0 {
+		return mlrval.FromFloat(mlr_roundm(float64(x), 0))
 	}
-	return mlrval.FromInt(int64(mlr_roundm(float64(input1.AcquireIntValue()), float64(input2.AcquireIntValue()))))
+
+	neg := x < 0
+	ux := uint64(x)
+	if neg {
+		ux = uint64(-x)
+	}
+	um := uint64(m)
+	if m < 0 {
+		um = uint64(-m)
+	}
+
+	uq := ux / um
+	ur := ux % um
+	if ur >= um-ur {
+		uq++
+	}
+	if uq == 0 {
+		return mlrval.FromInt(0)
+	}
+
+	hi, lo := bits.Mul64(uq, um)
+	if neg {
+		if hi == 0 && lo <= 1<<63 {
+			return mlrval.FromInt(-int64(lo))
+		}
+		if hi == 0 {
+			return mlrval.FromFloat(-float64(lo))
+		}
+		return mlrval.FromFloat(-float64(uq) * float64(um))
+	}
+	if hi == 0 && lo <= math.MaxInt64 {
+		return mlrval.FromInt(int64(lo))
+	}
+	if hi == 0 {
+		return mlrval.FromFloat(float64(lo))
+	}
+	return mlrval.FromFloat(float64(uq) * float64(um))
 }
 func roundm_f_if(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	return mlrval.FromFloat(mlr_roundm(float64(input1.AcquireIntValue()), input2.AcquireFloatValue()))

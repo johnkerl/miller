@@ -318,6 +318,51 @@ func TestBIF_roundm_large_ints(t *testing.T) {
 	assert.Equal(t, 9223372036854775810.0, floatval)
 }
 
+func TestBIF_roundm_int64_edge_cases(t *testing.T) {
+	// Zero multiple returns float NaN, matching roundm(x, 0.0).
+	for _, x := range []int64{0, 5, -5, math.MinInt64} {
+		out := BIF_roundm(mlrval.FromInt(x), mlrval.FromInt(0))
+		floatval, ok := out.GetFloatValue()
+		assert.True(t, ok, "roundm(%d, 0) should be float", x)
+		assert.True(t, math.IsNaN(floatval), "roundm(%d, 0) should be NaN", x)
+	}
+
+	// Exact integer results involving math.MinInt64 without float64 precision loss.
+	exactIntCases := []struct{ x, m, want int64 }{
+		{math.MinInt64, 1, math.MinInt64},
+		{math.MinInt64, -1, math.MinInt64},
+		{math.MinInt64, 2, math.MinInt64},
+		{math.MinInt64, math.MinInt64, math.MinInt64},
+		{-(1 << 62), math.MinInt64, math.MinInt64},
+		{-(1 << 62) + 1, math.MinInt64, 0},
+		{(1 << 62) - 1, math.MinInt64, 0},
+		{0, math.MinInt64, 0},
+	}
+	for _, c := range exactIntCases {
+		out := BIF_roundm(mlrval.FromInt(c.x), mlrval.FromInt(c.m))
+		intval, ok := out.GetIntValue()
+		assert.True(t, ok, "roundm(%d, %d) should be int", c.x, c.m)
+		assert.Equal(t, c.want, intval, "roundm(%d, %d)", c.x, c.m)
+	}
+
+	// Results outside int64 range overflow to float.
+	overflowFloatCases := []struct {
+		x, m int64
+		want float64
+	}{
+		{math.MinInt64, 10, -9223372036854775810.0},
+		{math.MinInt64, -10, -9223372036854775810.0},
+		{math.MaxInt64, math.MinInt64, 9223372036854775808.0},
+		{1 << 62, math.MinInt64, 9223372036854775808.0},
+	}
+	for _, c := range overflowFloatCases {
+		out := BIF_roundm(mlrval.FromInt(c.x), mlrval.FromInt(c.m))
+		floatval, ok := out.GetFloatValue()
+		assert.True(t, ok, "roundm(%d, %d) should overflow to float", c.x, c.m)
+		assert.Equal(t, c.want, floatval, "roundm(%d, %d)", c.x, c.m)
+	}
+}
+
 func TestBIF_divide_min_int_by_minus_one(t *testing.T) {
 	// -math.MinInt64 does not fit in an int, so it overflows to float.
 	floatval, ok := BIF_divide(mlrval.FromInt(math.MinInt64), mlrval.FromInt(-1)).GetFloatValue()
