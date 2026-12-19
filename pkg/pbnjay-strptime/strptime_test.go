@@ -259,6 +259,9 @@ var testData = []testDataType{
 	{"1970-01-01 24", "%F %k", false, 0},
 	{"1970-01-01  0 PM", "%F %l %p", false, 0},
 	{"1970-01-01 13 PM", "%F %l %p", false, 0},
+	{" 4-Mar-2024 11:41:08", "%v %T", true, 1709552468},
+	{"29-Feb-2024", "%v", true, 1709164800},
+	{"29-Feb-2023", "%v", false, 0},
 	// %c, %x, %X shorthands.
 	{
 		"Mon Mar  4 11:41:08 2024",
@@ -377,7 +380,7 @@ func TestEscapedPercentLiterals(t *testing.T) {
 }
 
 func TestExpandEscapedShorthands(t *testing.T) {
-	for _, code := range []string{"c", "x", "X", "T", "D", "F", "R", "r"} {
+	for _, code := range []string{"c", "x", "X", "T", "D", "F", "R", "r", "v"} {
 		assert.Equal(t, "%%"+code, expandShorthands("%%"+code))
 		assert.Equal(t, "%%"+expandShorthands("%"+code), expandShorthands("%%%"+code))
 	}
