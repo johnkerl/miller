@@ -11,13 +11,19 @@ func GetPercentileLinearlyInterpolated(
 	n int,
 	p float64,
 ) *mlrval.Mlrval {
+	if math.IsNaN(p) {
+		return mlrval.FromFloat(math.NaN())
+	}
 	findex := (p / 100.0) * (float64(n) - 1)
 	if findex < 0.0 {
 		findex = 0.0
 	}
+	if findex >= float64(n-1) {
+		return array[n-1].Copy()
+	}
 	iindex := int(math.Floor(findex))
 	if iindex >= n-1 {
-		return array[iindex].Copy()
+		return array[n-1].Copy()
 	}
 	// TODO: just do this in float64:
 	// array[iindex] + frac * (array[iindex+1] - array[iindex])
@@ -195,7 +201,17 @@ func GetPercentileNonInterpolated(
 	n int,
 	p float64,
 ) *mlrval.Mlrval {
-	index := int(p * float64(n) / 100.0)
+	if math.IsNaN(p) {
+		return mlrval.FromFloat(math.NaN())
+	}
+	findex := p * float64(n) / 100.0
+	if findex >= float64(n) {
+		return array[n-1].Copy()
+	}
+	if findex < 0.0 {
+		return array[0].Copy()
+	}
+	index := int(findex)
 	//index := p * (float64(float64(n)) - 1) / 100.0
 	//index := int(ceil(p * (float64(n) - 1) / 100.0))
 	//index := int(ceil(-0.5 + p*(float64(n)-1)/100.0))
