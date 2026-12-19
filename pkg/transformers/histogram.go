@@ -2,6 +2,7 @@ package transformers
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -245,14 +246,20 @@ func (tr *TransformerHistogram) transformNonAuto(
 }
 
 func histogramBinIndex(value, lo, mul float64, nbins int64) int64 {
+	if value <= lo {
+		return 0
+	}
 	fidx := (value - lo) * mul
-	if fidx <= 0 {
+	if math.IsNaN(fidx) || fidx <= 0 {
 		return 0
 	}
 	if fidx >= float64(nbins) {
 		return nbins - 1
 	}
 	idx := int64(fidx)
+	if idx < 0 {
+		return 0
+	}
 	if idx >= nbins {
 		return nbins - 1
 	}

@@ -1,6 +1,7 @@
 package transformers
 
 import (
+	"math"
 	"testing"
 
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
@@ -68,5 +69,13 @@ func TestHistogramBinIndexRoundingNoPanic(t *testing.T) {
 
 		out := runHistogram(t, tr, []float64{0.0, 5e-321, 1e-320})
 		assert.Equal(t, int64(3), sumHistogramCounts(t, out))
+	})
+
+	// Direct boundary checks for NaN and 0 * +Inf so results do not depend on
+	// architecture-specific float-to-int NaN conversion (arm64 vs amd64).
+	t.Run("direct NaN and inf bin index guards", func(t *testing.T) {
+		assert.Equal(t, int64(0), histogramBinIndex(0.0, 0.0, math.Inf(1), 20))
+		assert.Equal(t, int64(0), histogramBinIndex(1.0, 0.0, math.NaN(), 20))
+		assert.Equal(t, int64(19), histogramBinIndex(5e-321, 0.0, math.Inf(1), 20))
 	})
 }
