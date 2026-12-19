@@ -49,6 +49,10 @@ func (writer *RecordWriterMarkdown) Write(
 	return writer.writeStreaming(outrec, bufferedOutputStream, outputIsStdout)
 }
 
+func escapeMarkdownValue(value string) string {
+	return strings.ReplaceAll(value, "|", "\\|")
+}
+
 func (writer *RecordWriterMarkdown) writeStreaming(
 	outrec *mlrval.Mlrmap,
 	bufferedOutputStream *bufio.Writer,
@@ -72,7 +76,8 @@ func (writer *RecordWriterMarkdown) writeStreaming(
 		bufferedOutputStream.WriteString("|")
 		for pe := outrec.Head; pe != nil; pe = pe.Next {
 			bufferedOutputStream.WriteString(" ")
-			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
+			header := escapeMarkdownValue(pe.Key)
+			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(header, outputIsStdout))
 			bufferedOutputStream.WriteString(" |")
 		}
 		bufferedOutputStream.WriteString(writer.writerOptions.ORS)
@@ -98,7 +103,7 @@ func (writer *RecordWriterMarkdown) writeStreaming(
 	bufferedOutputStream.WriteString("|")
 	for pe := outrec.Head; pe != nil; pe = pe.Next {
 		bufferedOutputStream.WriteString(" ")
-		value := strings.ReplaceAll(pe.Value.String(), "|", "\\|")
+		value := escapeMarkdownValue(pe.Value.String())
 		bufferedOutputStream.WriteString(colorizer.MaybeColorizeValue(value, outputIsStdout))
 		bufferedOutputStream.WriteString(" |")
 	}
@@ -169,11 +174,11 @@ func (writer *RecordWriterMarkdown) flushBatch(
 		if columnRightAligned[pe.Key] {
 			minWidth = 4
 		}
-		maxWidths[pe.Key] = max(lib.DisplayWidth(pe.Key), minWidth)
+		maxWidths[pe.Key] = max(lib.DisplayWidth(escapeMarkdownValue(pe.Key)), minWidth)
 	}
 	for _, rec := range writer.batch {
 		for pe := rec.Head; pe != nil; pe = pe.Next {
-			value := strings.ReplaceAll(pe.Value.String(), "|", "\\|")
+			value := escapeMarkdownValue(pe.Value.String())
 			width := lib.DisplayWidth(value)
 			if width > maxWidths[pe.Key] {
 				maxWidths[pe.Key] = width
@@ -186,13 +191,15 @@ func (writer *RecordWriterMarkdown) flushBatch(
 	// how Markdown viewers render the `---:` marker.
 	bufferedOutputStream.WriteString("|")
 	for pe := first.Head; pe != nil; pe = pe.Next {
+		header := escapeMarkdownValue(pe.Key)
+		padding := maxWidths[pe.Key] - lib.DisplayWidth(header)
 		bufferedOutputStream.WriteString(" ")
 		if columnRightAligned[pe.Key] {
-			writePadding(bufferedOutputStream, maxWidths[pe.Key]-lib.DisplayWidth(pe.Key))
-			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
+			writePadding(bufferedOutputStream, padding)
+			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(header, outputIsStdout))
 		} else {
-			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
-			writePadding(bufferedOutputStream, maxWidths[pe.Key]-lib.DisplayWidth(pe.Key))
+			bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(header, outputIsStdout))
+			writePadding(bufferedOutputStream, padding)
 		}
 		bufferedOutputStream.WriteString(" |")
 	}
@@ -216,7 +223,7 @@ func (writer *RecordWriterMarkdown) flushBatch(
 	for _, rec := range writer.batch {
 		bufferedOutputStream.WriteString("|")
 		for pe := rec.Head; pe != nil; pe = pe.Next {
-			value := strings.ReplaceAll(pe.Value.String(), "|", "\\|")
+			value := escapeMarkdownValue(pe.Value.String())
 			bufferedOutputStream.WriteString(" ")
 			if columnRightAligned[pe.Key] {
 				writePadding(bufferedOutputStream, maxWidths[pe.Key]-lib.DisplayWidth(value))
