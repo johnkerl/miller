@@ -671,8 +671,8 @@ which renders like this when dropped into various web tools (e.g. github.comment
 As of Miller 4.3.0, markdown format is supported only for output, not input; as of Miller 6.11.0, markdown format
 is supported for input as well. Use `--imd` for markdown input, `--omd` for markdown output, or `--md` for both.
 
-A literal `|` in a data value is escaped as `\|` on output so it isn't mistaken for a column
-boundary; on input, `\|` is read back as a literal `|`. Other backslashes are left as they are.
+A literal `|` in a field name or value is escaped as `\|` on output so it isn't mistaken for a column
+boundary. On input, `\|` is read back as a literal `|`. Other backslashes are left as they are.
 
 By default, markdown cells are not padded -- which renders identically in a Markdown viewer
 but can be awkward to read or maintain as raw text. Use `--omd-aligned` to pad each column
@@ -894,9 +894,9 @@ Use `--ibox` for box-format input, `--obox` for box-format output, or `--box` fo
 └────────┴──────────┴───────┴────┴───────┴──────────┴────────┘
 </pre>
 
-A literal `│` (U+2502, the box-drawing vertical bar) in a data value is escaped as `\│` on output
-so it isn't mistaken for a column boundary, and `\│` is unescaped back to `│` on input. This mirrors
-Markdown format's handling of a literal `|` in cell values, which is written as `\|` and read back as `|`.
+A literal `│` (U+2502, the box-drawing vertical bar) in a field name or value is escaped as `\│` on
+output so it isn't mistaken for a column boundary. On input, `\│` is read back as a literal `│`.
+This mirrors Markdown format's handling of a literal `|` in field names and values.
 
 Only the Unicode-drawn box style is supported for now; an ASCII-only variant (analogous to
 PPRINT's plain `--barred`) may be added in a future release.

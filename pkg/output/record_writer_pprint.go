@@ -123,7 +123,11 @@ func (writer *RecordWriterPPRINT) writeHeterogenousList(
 	}
 	// Column name may be longer/shorter than all data values in the column
 	for key, oldMaxWidth := range maxWidths {
-		width := lib.DisplayWidth(key)
+		header := key
+		if isBox && !writer.writerOptions.HeaderlessOutput {
+			header = escapeBoxValue(key)
+		}
+		width := lib.DisplayWidth(header)
 		if width > oldMaxWidth {
 			maxWidths[key] = width
 		}
