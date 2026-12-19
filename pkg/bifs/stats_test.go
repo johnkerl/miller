@@ -247,3 +247,30 @@ func TestBIF_finalize_moments_propagate_error(t *testing.T) {
 	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, z, z, errVal, z))
 	assert.Same(t, errVal, BIF_finalize_kurtosis(n2, z, z, z, errVal))
 }
+
+func TestBIF_median_and_percentile_with_output_array_option(t *testing.T) {
+	arr := mlrval.FromArray([]*mlrval.Mlrval{
+		mlrval.FromInt(10),
+		mlrval.FromInt(20),
+		mlrval.FromInt(30),
+	})
+
+	for _, key := range []string{"oa", "output_array_not_map"} {
+		optsMap := mlrval.NewMlrmap()
+		optsMap.PutReference(key, mlrval.TRUE)
+		opts := mlrval.FromMap(optsMap)
+
+		gotMedian := BIF_median_with_options(arr, opts)
+		assert.True(t, mlrval.Equals(gotMedian, mlrval.FromInt(20)), "median with %s=true", key)
+
+		gotPct := BIF_percentile_with_options(arr, mlrval.FromInt(50), opts)
+		assert.True(t, mlrval.Equals(gotPct, mlrval.FromInt(20)), "percentile with %s=true", key)
+	}
+
+	// Non-boolean oa option still returns a type error.
+	badOptsMap := mlrval.NewMlrmap()
+	badOptsMap.PutReference("oa", mlrval.FromString("not-a-bool"))
+	badOpts := mlrval.FromMap(badOptsMap)
+	assert.True(t, BIF_median_with_options(arr, badOpts).IsError())
+	assert.True(t, BIF_percentile_with_options(arr, mlrval.FromInt(50), badOpts).IsError())
+}

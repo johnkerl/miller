@@ -584,6 +584,9 @@ func bif_percentile_with_options_aux(
 		return valueIfNot
 	}
 
+	if outputs.IsArray() {
+		return outputs.AcquireArrayValue()[0]
+	}
 	return outputs.AcquireMapValue().Head.Value
 }
 
