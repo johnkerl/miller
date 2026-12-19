@@ -310,9 +310,11 @@ type RecordReaderPprintBarredOrMarkdown struct {
 	readerOptions   *cli.TReaderOptions
 	recordsPerBatch int64 // distinct from readerOptions.RecordsPerBatch for join/repl
 
-	separatorMatcher  *regexp.Regexp
-	fieldSplitter     iFieldSplitter
-	recordBatchGetter recordBatchGetterPprint
+	separatorMatcher         *regexp.Regexp
+	separatorAfterHeaderOnly bool
+	afterHeader              bool
+	fieldSplitter            iFieldSplitter
+	recordBatchGetter        recordBatchGetterPprint
 
 	// formatDisplayName is used only in header/data length-mismatch error
 	// messages, e.g. "PPRINT-barred", "Markdown", "box".
@@ -321,6 +323,26 @@ type RecordReaderPprintBarredOrMarkdown struct {
 	inputLineNumber int64
 	headerStrings   []string
 	errorTracker    *inputErrorTracker
+}
+
+// Markdown has one delimiter row immediately after the header. A later
+// row of dashes and colons is data. Barred PPRINT and box allow borders
+// anywhere. Keep the position across batches, resetting with each schema.
+func (reader *RecordReaderPprintBarredOrMarkdown) isSeparator(line string) bool {
+	if reader.separatorAfterHeaderOnly {
+		if reader.headerStrings == nil {
+			reader.afterHeader = true
+			return false
+		}
+		if !reader.afterHeader {
+			return false
+		}
+		reader.afterHeader = false
+		// A delimiter must have one cell per header. Let malformed rows
+		// reach the usual header/data length check.
+		return reader.separatorMatcher.MatchString(line) && strings.Count(line, "|") == len(reader.headerStrings)+1
+	}
+	return reader.separatorMatcher.MatchString(line)
 }
 
 // recordBatchGetterPprint points to either an explicit-PPRINT-header or
@@ -489,7 +511,7 @@ func getRecordBatchExplicitPprintHeader(
 
 		// Skip lines like
 		// +-----+-----+----+---------------------+---------------------+
-		if reader.separatorMatcher.MatchString(line) {
+		if reader.isSeparator(line) {
 			continue
 		}
 
@@ -624,7 +646,7 @@ func getRecordBatchImplicitPprintHeader(
 
 		// Skip lines like
 		// +-----+-----+----+---------------------+---------------------+
-		if reader.separatorMatcher.MatchString(line) {
+		if reader.isSeparator(line) {
 			continue
 		}
 

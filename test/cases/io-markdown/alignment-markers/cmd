@@ -1,0 +1,1 @@
+mlr --imd --ocsv --records-per-batch 1 cat ${CASEDIR}/input
