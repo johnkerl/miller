@@ -228,10 +228,15 @@ func (tr *TransformerSeqgen) Transform(
 		outrecAndContext := types.NewRecordAndContext(outrec, context)
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, outrecAndContext)
 
-		counter = bifs.BIF_plus_binary(counter, tr.step)
 		if tr.singleValue {
 			break
 		}
+		nextCounter := bifs.BIF_plus_binary(counter, tr.step)
+		advanced, _ := tr.doneComparator(nextCounter, counter).GetBoolValue()
+		if !advanced {
+			break
+		}
+		counter = nextCounter
 	}
 
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(context))
@@ -272,10 +277,15 @@ func (tr *TransformerSeqgen) ProduceStream(
 		context.UpdateForInputRecord()
 		batch = append(batch, types.NewRecordAndContext(outrec, context))
 
-		counter = bifs.BIF_plus_binary(counter, tr.step)
 		if tr.singleValue {
 			break
 		}
+		nextCounter := bifs.BIF_plus_binary(counter, tr.step)
+		advanced, _ := tr.doneComparator(nextCounter, counter).GetBoolValue()
+		if !advanced {
+			break
+		}
+		counter = nextCounter
 
 		if int64(len(batch)) >= recordsPerBatch {
 			outputRecordChannel <- batch
