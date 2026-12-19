@@ -384,15 +384,9 @@ func (s *tXTABIPSSplitter) Split(input string) (key, value string, err error) {
 
 	// Find the first non-IPS character after last-found IPS, if any. If there isn't any in the input
 	// line then there is no value, only key: e.g. the line is 'abc   '.
-	foundValue := false
-	for valueStart = keyEnd + s.ipslen; valueStart <= n; valueStart++ {
-		if !strings.HasPrefix(input[valueStart:], s.ips) {
-			foundValue = true
-			break
-		}
-	}
-	if !foundValue {
-		return input[0:keyEnd], "", nil
+	valueStart = keyEnd + s.ipslen
+	for valueStart < n && strings.HasPrefix(input[valueStart:], s.ips) {
+		valueStart += s.ipslen
 	}
 
 	return input[0:keyEnd], input[valueStart:n], nil
