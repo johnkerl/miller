@@ -419,6 +419,10 @@ For historical reasons, Miller's `strftime` and `strptime` use different format 
 123456.789
 </pre>
 
+When reading timestamps with numeric offsets, `strptime` accepts both whole and fractional seconds
+with `%FT%T.%f%z`. For example, the same format reads `2024-02-29T08:45:20+0530` and
+`2024-02-29T08:45:20.125+0530`.
+
 ## strptime_local and strftime_local
 
 We also have

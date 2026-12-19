@@ -530,3 +530,25 @@ func TestNumericWeekdays(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalFractionBeforeNumericZone(t *testing.T) {
+	for _, tc := range []struct {
+		input, format string
+		wantNanos     int64
+	}{
+		{"1970-01-01T00:00:00+0001", "%FT%T.%f%z", -60000000000},
+		{"1969-12-31T23:59:59-0001", "%FT%T.%f%z", 59000000000},
+		{"1970-01-01T00:00:00.000001+0001", "%FT%T.%f%z", -59999999000},
+		{"1970-01-01T00:00:00.+0001", "%FT%T.%f%z", -60000000000},
+		{"1970-01-01T00:00:00+0001.", "%FT%T.%f%z.", -60000000000},
+	} {
+		got, err := Parse(tc.input, tc.format)
+		if assert.NoError(t, err, tc.input) {
+			assert.Equal(t, tc.wantNanos, got.UnixNano(), tc.input)
+		}
+	}
+	for _, input := range []string{"00", "00+", "00+001", "00123+0001"} {
+		_, err := Parse(input, "%S.%f%z")
+		assert.Error(t, err, input)
+	}
+}
