@@ -138,6 +138,12 @@ func transformerBarParseCLI(
 	if fieldNames == nil {
 		return nil, cli.VerbErrorf(verb, "-f field names required")
 	}
+	if width <= 0 {
+		return nil, cli.VerbErrorf(verb, "width must be positive; got %d", width)
+	}
+	if lo == hi && !doAuto {
+		return nil, cli.VerbErrorf(verb, "lo and hi must differ, or use --auto")
+	}
 
 	*pargi = argi
 	if !doConstruct { // All transformers must do this for main command-line parsing
@@ -185,6 +191,12 @@ func NewTransformerBar(
 	oobString string,
 	blankString string,
 ) (*TransformerBar, error) {
+	if width <= 0 {
+		return nil, cli.VerbErrorf(verbNameBar, "width must be positive; got %d", width)
+	}
+	if lo == hi && !doAuto {
+		return nil, cli.VerbErrorf(verbNameBar, "lo and hi must differ, or use --auto")
+	}
 
 	tr := &TransformerBar{
 		fieldNames:  fieldNames,
