@@ -322,3 +322,46 @@ func TestMlrrcProfileFlagDisallowedWithinMlrrc(t *testing.T) {
 		t.Fatal("expected parse error for --profile within a profile section, got nil")
 	}
 }
+
+func TestMlrrcWithoutTrailingNewline(t *testing.T) {
+	t.Run("single line without trailing newline", func(t *testing.T) {
+		writeTempMlrrc(t, "ojson")
+		options := cli.DefaultOptions()
+		if err := loadMlrrcFiles(options, ""); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if options.WriterOptions.OutputFileFormat != "json" {
+			t.Errorf("output format: got %s, want json", options.WriterOptions.OutputFileFormat)
+		}
+	})
+
+	t.Run("multi line profile without trailing newline", func(t *testing.T) {
+		writeTempMlrrc(t, "icsv\n[j]\nojson")
+		options := cli.DefaultOptions()
+		if err := loadMlrrcFiles(options, "j"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if options.ReaderOptions.InputFileFormat != "csv" {
+			t.Errorf("input format: got %s, want csv", options.ReaderOptions.InputFileFormat)
+		}
+		if options.WriterOptions.OutputFileFormat != "json" {
+			t.Errorf("output format: got %s, want json", options.WriterOptions.OutputFileFormat)
+		}
+	})
+
+	t.Run("section header on final line without trailing newline", func(t *testing.T) {
+		writeTempMlrrc(t, "icsv\n[empty]")
+		options := cli.DefaultOptions()
+		if err := loadMlrrcFiles(options, "empty"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("invalid option on final line without trailing newline", func(t *testing.T) {
+		writeTempMlrrc(t, "icsv\n--not-a-real-mlr-flag")
+		options := cli.DefaultOptions()
+		if err := loadMlrrcFiles(options, ""); err == nil {
+			t.Fatal("expected parse error on invalid final line without trailing newline, got nil")
+		}
+	})
+}

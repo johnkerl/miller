@@ -137,18 +137,16 @@ func tryLoadMlrrc(
 	lineno := 0
 	for {
 		line, err := lineReader.ReadString('\n')
-		if err == io.EOF {
+		if err != nil && err != io.EOF {
+			return true, err
+		}
+		if err == io.EOF && line == "" {
 			break
 		}
 		lineno++
 
-		if err != nil {
-			return true, err
-		}
-
 		// This is how to do a chomp:
-		// TODO: handle \r\n with libified solution.
-		line = strings.TrimRight(line, "\n")
+		line = strings.TrimRight(line, "\r\n")
 
 		// Comment-strip, then left-trim / right-trim.
 		stripped := stripMlrrcLine(line)
