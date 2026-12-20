@@ -89,9 +89,9 @@ func (reader *RecordReaderDKVPNIDX) Read(
 						break
 					}
 				} else {
-					reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
+					done := reader.processHandle(handle, filename, &context, readerChannel, errorChannel, downstreamDoneChannel)
 					_ = handle.Close()
-					if reader.errorTracker.shouldStop() {
+					if done || reader.errorTracker.shouldStop() {
 						break
 					}
 				}
@@ -109,7 +109,7 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 	readerChannel chan<- []*types.RecordAndContext,
 	errorChannel chan<- error,
 	downstreamDoneChannel <-chan bool, // for mlr head
-) {
+) bool {
 	if reader.errorTracker == nil {
 		reader.errorTracker = newInputErrorTracker(reader.readerOptions.MaxInputErrors)
 	}
@@ -119,7 +119,7 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, recordsPerBatch)
 	scannerStop := make(chan struct{})
-	scannerDone := make(chan bool, 1)
+	scannerDone := make(chan lineReaderResult, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(
 			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
@@ -136,7 +136,7 @@ func (reader *RecordReaderDKVPNIDX) processHandle(
 		}
 	}
 	close(scannerStop)
-	<-scannerDone
+	return (<-scannerDone).finish(filename, reader.errorTracker, errorChannel)
 }
 
 // TODO: comment copiously we're trying to handle slow/fast/short/long reads: tail -f, smallfile, bigfile.

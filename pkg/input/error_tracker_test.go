@@ -2,6 +2,7 @@ package input
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
 	"io"
 	"os"
@@ -435,4 +436,46 @@ func TestOtherReadersMultiErrorMode(t *testing.T) {
 			t.Fatalf("got %d errors, want 2: %q", got, stderr)
 		}
 	})
+}
+
+func TestTSVReportsTruncatedGzip(t *testing.T) {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := io.WriteString(w, "a\n1\n2\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Leave complete lines in the last batch, but truncate the gzip trailer.
+	buf.Truncate(buf.Len() - 1)
+	r, err := gzip.NewReader(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+
+	options := cli.DefaultReaderOptions()
+	options.InputFileFormat = "tsv"
+	if err := cli.FinalizeReaderOptions(&options); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := NewRecordReaderTSV(&options, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := make(chan []*types.RecordAndContext, 2)
+	errs := make(chan error, 2)
+	reader.processHandle(r, "short.gz", types.NewContext(), records, errs, nil)
+	close(records)
+	count := 0
+	for batch := range records {
+		count += len(batch)
+	}
+	if count != 2 || len(errs) != 1 {
+		t.Fatalf("got %d records and %d errors, want 2 records and 1 error", count, len(errs))
+	}
+	if err := <-errs; !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("got %v, want unexpected EOF", err)
+	}
 }

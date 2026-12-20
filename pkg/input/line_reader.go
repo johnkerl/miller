@@ -5,6 +5,7 @@ package input
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"strings"
 
@@ -164,6 +165,20 @@ func (r *MultiIRSLineReader) Read() (string, error) {
 	return line, nil
 }
 
+type lineReaderResult struct {
+	done bool
+	err  error
+}
+
+// Report the read error on the consumer goroutine, after processing complete
+// lines. An earlier parse error may already have stopped the reader.
+func (r lineReaderResult) finish(filename string, tracker *inputErrorTracker, errorChannel chan<- error) bool {
+	if r.err != nil && !tracker.shouldStop() {
+		tracker.report(fmt.Errorf("%s: %w", filename, r.err), errorChannel)
+	}
+	return r.done
+}
+
 // channelizedLineReader puts the line reading/splitting into its own goroutine in order to pipeline
 // the I/O with regard to further processing. Used by record-readers for multiple file formats.
 //
@@ -175,9 +190,9 @@ func channelizedLineReader(
 	downstreamDoneChannel <-chan bool, // for mlr head
 	stopScanner <-chan struct{},
 	recordsPerBatch int64,
-) bool {
+) lineReaderResult {
 	i := int64(0)
-	done := false
+	var result lineReaderResult
 
 	lines := make([]string, 0, recordsPerBatch)
 
@@ -185,17 +200,16 @@ func channelizedLineReader(
 		select {
 		case <-stopScanner:
 			close(linesChannel)
-			return done
+			return result
 		default:
 		}
 
 		line, err := lineReader.Read()
 		if err != nil {
-			if lib.IsEOF(err) {
-				break
-			} else {
-				break
+			if !lib.IsEOF(err) {
+				result.err = err
 			}
+			break
 		}
 
 		i++
@@ -208,25 +222,25 @@ func channelizedLineReader(
 		if i%recordsPerBatch == 0 {
 			select {
 			case <-downstreamDoneChannel:
-				done = true
+				result.done = true
 			case <-stopScanner:
 				close(linesChannel)
-				return done
+				return result
 			default:
 			}
-			if done {
+			if result.done {
 				break
 			}
 			select {
 			case linesChannel <- lines:
 			case <-stopScanner:
 				close(linesChannel)
-				return done
+				return result
 			}
 			lines = make([]string, 0, recordsPerBatch)
 		}
 
-		if done {
+		if result.done {
 			break
 		}
 	}
@@ -234,8 +248,8 @@ func channelizedLineReader(
 	case linesChannel <- lines:
 	case <-stopScanner:
 		close(linesChannel)
-		return done
+		return result
 	}
 	close(linesChannel) // end-of-stream marker
-	return done
+	return result
 }

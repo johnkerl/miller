@@ -160,7 +160,7 @@ func (reader *RecordReaderCSVLite) processHandle(
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
 	linesChannel := make(chan []string, readAheadBatches)
 	scannerStop := make(chan struct{})
-	scannerDone := make(chan bool, 1)
+	scannerDone := make(chan lineReaderResult, 1)
 	go func() {
 		scannerDone <- channelizedLineReader(
 			lineReader, linesChannel, downstreamDoneChannel, scannerStop, recordsPerBatch,
@@ -177,7 +177,7 @@ func (reader *RecordReaderCSVLite) processHandle(
 		}
 	}
 	close(scannerStop)
-	return <-scannerDone
+	return (<-scannerDone).finish(filename, reader.errorTracker, errorChannel)
 }
 
 func getRecordBatchExplicitCSVHeader(

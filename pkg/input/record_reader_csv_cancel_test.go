@@ -94,3 +94,37 @@ func TestCSVReadersStopBeforeLaterFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestLineReadersSkipLaterFilesAfterCancellation(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first")
+	if err := os.WriteFile(first, []byte("a\n1\n2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"dkvp", "nidx", "markdown", "pprint"} {
+		t.Run(format, func(t *testing.T) {
+			options := cli.DefaultReaderOptions()
+			options.InputFileFormat = format
+			if format == "pprint" {
+				options.FixedWidthSpec = "widths:1"
+			}
+			if err := cli.FinalizeReaderOptions(&options); err != nil {
+				t.Fatal(err)
+			}
+			reader, err := Create(&options, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan bool, 1)
+			done <- true
+			errs := make(chan error, 2)
+			records := make(chan []*types.RecordAndContext, 8)
+			reader.Read([]string{first, filepath.Join(dir, "missing")}, *types.NewContext(), records, errs, done)
+			select {
+			case err := <-errs:
+				t.Fatalf("unexpected error after cancellation: %v", err)
+			default:
+			}
+		})
+	}
+}
