@@ -131,12 +131,18 @@ func transformerSplitParseCLI(
 			if err != nil {
 				return nil, err
 			}
+			if n <= 0 {
+				return nil, cli.VerbErrorf(verb, "-n must be positive; got %d", n)
+			}
 			doSize = true
 
 		case "-m":
 			n, err = cli.VerbGetIntArg(verb, opt, args, &argi, argc)
 			if err != nil {
 				return nil, err
+			}
+			if n <= 0 {
+				return nil, cli.VerbErrorf(verb, "-m must be positive; got %d", n)
 			}
 			doMod = true
 
@@ -277,6 +283,13 @@ func NewTransformerSplit(
 	outputFolder string,
 	recordWriterOptions *cli.TWriterOptions,
 ) (*TransformerSplit, error) {
+	if (doMod || doSize) && n <= 0 {
+		flag := "-n"
+		if doMod {
+			flag = "-m"
+		}
+		return nil, cli.VerbErrorf(verbNameSplit, "%s must be positive; got %d", flag, n)
+	}
 
 	if outputFolder != "" {
 		err := os.MkdirAll(outputFolder, 0755)
