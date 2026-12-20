@@ -75,12 +75,13 @@ func (writer *RecordWriterPPRINT) writeHeterogenousListBoxed(
 			if !writer.writerOptions.HeaderlessOutput {
 				bufferedOutputStream.WriteString(bc.verticalStart)
 				for pe := outrec.Head; pe != nil; pe = pe.Next {
+					header := escapeBoxValue(pe.Key)
 					if !writer.headerIsRightAligned(pe.Key, rightAlignedHeaders) { // left-align
-						bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
-						writer.writePadding(pe.Key, maxWidths[pe.Key], bufferedOutputStream)
+						bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(header, outputIsStdout))
+						writer.writePadding(header, maxWidths[pe.Key], bufferedOutputStream)
 					} else { // right-align
-						writer.writePadding(pe.Key, maxWidths[pe.Key], bufferedOutputStream)
-						bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
+						writer.writePadding(header, maxWidths[pe.Key], bufferedOutputStream)
+						bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(header, outputIsStdout))
 					}
 					if pe.Next != nil {
 						bufferedOutputStream.WriteString(bc.verticalMiddle)
