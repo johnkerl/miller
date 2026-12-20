@@ -50,6 +50,9 @@ func newFieldSplitter(options *cli.TReaderOptions) iFieldSplitter {
 	if options.IFSRegex == nil {
 		return &tIFSSplitter{ifs: options.IFS, allowRepeatIFS: options.AllowRepeatIFS}
 	}
+	if options.AllowRepeatIFS && options.IFSRegex.String() == cli.WHITESPACE_REGEX {
+		return tWhitespaceSplitter{}
+	}
 	return &tIFSRegexSplitter{ifsRegex: options.IFSRegex, allowRepeatIFS: options.AllowRepeatIFS}
 }
 
@@ -97,6 +100,16 @@ func (s *tEscapedSeparatorSplitter) Split(input string) []string {
 	}
 	fields = append(fields, field.String())
 	return fields
+}
+
+// tWhitespaceSplitter splits on runs of spaces and tabs and drops the empty
+// fields at either end. That is what tIFSRegexSplitter returns for
+// cli.WHITESPACE_REGEX with allowRepeatIFS, the NIDX default, without running
+// the regex on every line.
+type tWhitespaceSplitter struct{}
+
+func (s tWhitespaceSplitter) Split(input string) []string {
+	return strings.FieldsFunc(input, func(r rune) bool { return r == ' ' || r == '\t' })
 }
 
 type tIFSRegexSplitter struct {
