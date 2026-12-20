@@ -1,0 +1,1 @@
+mlr stats1 -a sum -f units --gx '^units$' -w 2 test/input/stats1-mixed-groups.dkvp

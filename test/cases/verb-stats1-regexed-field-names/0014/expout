@@ -1,0 +1,7 @@
+b=1,a=1,v=1,v_sum=1
+a=1,b=1,v=2,v_sum=3
+b=1,a=1,v=4,v_sum=6
+a=2,b=1,v=8,v_sum=8
+b=2,a=1,v=16,v_sum=16
+b=1,a=2,v=32,v_sum=40
+a=1,b=2,v=64,v_sum=80
