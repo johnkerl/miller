@@ -46,68 +46,33 @@ type VariadicFuncWithState func(
 	state *runtime.State,
 ) *mlrval.Mlrval
 
-// tHOFSpace is the datatype for the getHOFSpace cache-manager.
+// tHOFSpace holds the callsite and argument scratch slice for one higher-order
+// function invocation.
 type tHOFSpace struct {
 	udfCallsite *UDFCallsite
 	argsArray   []*mlrval.Mlrval
 }
 
-// hofCache is persistent data for the getHOFSpace cache-manager.
-var hofCache map[string]*tHOFSpace = make(map[string]*tHOFSpace)
-
-// getHOFSpace manages a cache for the data needed by higher-order functions.
-// Those functions may be invoked on every record of a big data file, so we try
-// to cache data they need for UDF-callsite setup.
+// getHOFSpace validates the callback UDF and prepares per-call callsite and
+// argument storage for higher-order functions. A fresh space is created per
+// invocation rather than cached globally by function name so that distinct
+// UDFs with the same name across chained `put`/`filter` verbs or REPL
+// redefinitions never collide, and concurrent or re-entrant calls do not race
+// on a shared argsArray.
 func getHOFSpace(
 	funcVal *mlrval.Mlrval,
 	arity int,
 	hofName string,
 	arrayOrMap string,
 ) *tHOFSpace {
-	// At this callsite, localvars have been evaluated already -- so for 'y =
-	// sort(x, f)' we have the *value* of f, not that variable name -- the
-	// value will be a Mlrval of function type.
-	//
-	// If the func-type mlrval as the second argument points to a named UDF,
-	// then funcVal.String() is its name -- e.g. in 'func f(a, b) { return b
-	// <=> a }' and 'y = sort(x, f)', funcVal.String is "f".
-	//
-	// If the func-type mlrval as the second argument points to an unnamed UDF,
-	// then funcVal.String() is a UUID -- e.g. in 'y = sortaf(x, func f(a, b) {
-	// return b <=> a })', funcVal.String is something like
-	// "function-literal-000052".
 	udfName := funcVal.String()
 
-	cacheKey := udfName + ":" + hofName + ":" + arrayOrMap
-
-	// Cache hit, but check arity. Example: someone makes a correct-arity
-	// callback for arrays, then re-uses it for maps where the arity needs to
-	// be different. E.g.  apply([...], f(e) {...}) vs apply({...}, f(k,v) {...})
-	entry := hofCache[cacheKey]
-	if entry != nil {
-		if entry.udfCallsite.arity != arity {
-			fmt.Fprintf(
-				os.Stderr,
-				"mlr: %s: argument function \"%s\" has arity %d; needed %d for %s.\n",
-				hofName,
-				udfName,
-				entry.udfCallsite.arity,
-				arity,
-				arrayOrMap,
-			)
-			os.Exit(1)
-		}
-		return entry
-	}
-
-	// Cache miss
-	var udf *UDF = nil
 	iUDF := funcVal.GetFunction()
 	if iUDF == nil { // E.g. does not exist at all
 		fmt.Fprintf(os.Stderr, "mlr: %s: argument function \"%s\" not found.\n", hofName, udfName)
 		os.Exit(1)
 	}
-	udf = iUDF.(*UDF)
+	udf := iUDF.(*UDF)
 
 	if udf.signature.arity != arity { // Present, but with the wrong arity.
 		fmt.Fprintf(
@@ -122,15 +87,10 @@ func getHOFSpace(
 		os.Exit(1)
 	}
 
-	udfCallsite := NewUDFCallsiteForHigherOrderFunction(udf, arity)
-	argsArray := make([]*mlrval.Mlrval, arity)
-	entry = &tHOFSpace{
-		udfCallsite: udfCallsite,
-		argsArray:   argsArray,
+	return &tHOFSpace{
+		udfCallsite: NewUDFCallsiteForHigherOrderFunction(udf, arity),
+		argsArray:   make([]*mlrval.Mlrval, arity),
 	}
-	// Remember for subsequent cache hit.
-	hofCache[cacheKey] = entry
-	return entry
 }
 
 // mustBeNonAbsent checks that a UDF for array reduce/fold/apply returned a value.
