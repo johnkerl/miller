@@ -84,7 +84,11 @@ func TestBIF_minus_binary_overflow(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, 9223372036854775809.0, floatval)
 
-	intval, ok := BIF_minus_binary(mlrval.FromInt(-1), mlrval.FromInt(math.MinInt64)).GetIntValue()
+	intval, ok := BIF_minus_binary(mlrval.FromInt(0), mlrval.FromInt(math.MinInt64+1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MaxInt64), intval)
+
+	intval, ok = BIF_minus_binary(mlrval.FromInt(-1), mlrval.FromInt(math.MinInt64)).GetIntValue()
 	assert.True(t, ok)
 	assert.Equal(t, int64(math.MaxInt64), intval)
 
