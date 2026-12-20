@@ -2,6 +2,7 @@ package transformers
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -244,6 +245,27 @@ func (tr *TransformerHistogram) transformNonAuto(
 	return nil
 }
 
+func histogramBinIndex(value, lo, mul float64, nbins int64) int64 {
+	if value <= lo {
+		return 0
+	}
+	fidx := (value - lo) * mul
+	if math.IsNaN(fidx) || fidx <= 0 {
+		return 0
+	}
+	if fidx >= float64(nbins) {
+		return nbins - 1
+	}
+	idx := int64(fidx)
+	if idx < 0 {
+		return 0
+	}
+	if idx >= nbins {
+		return nbins - 1
+	}
+	return idx
+}
+
 func (tr *TransformerHistogram) ingestNonAuto(
 	inrecAndContext *types.RecordAndContext,
 ) error {
@@ -257,7 +279,7 @@ func (tr *TransformerHistogram) ingestNonAuto(
 					"cannot parse \"%s\" as float.", stringValue.String())
 			}
 			if (floatValue >= tr.lo) && (floatValue < tr.hi) {
-				idx := int((floatValue - tr.lo) * tr.mul)
+				idx := histogramBinIndex(floatValue, tr.lo, tr.mul, tr.nbins)
 				tr.countsByField[valueFieldName][idx]++
 			} else if floatValue == tr.hi {
 				idx := tr.nbins - 1
@@ -397,7 +419,7 @@ func (tr *TransformerHistogram) emitAuto(
 		for i := range n {
 			value := vector[i]
 			if (value >= lo) && (value < hi) {
-				idx := int(((value - lo) * mul))
+				idx := histogramBinIndex(value, lo, mul, nbins)
 				counts[idx]++
 			} else if value == hi {
 				idx := nbins - 1
