@@ -1,0 +1,1 @@
+mlr --ijson --ojsonl regularize test/input/regularize-comma-keys.json

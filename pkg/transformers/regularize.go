@@ -97,7 +97,11 @@ func (tr *TransformerRegularize) Transform(
 		inrec := inrecAndContext.Record
 		currentFieldNames := inrec.GetKeys()
 		currentSortedFieldNames := lib.SortedStrings(currentFieldNames)
-		currentSortedFieldNamesJoined := strings.Join(currentSortedFieldNames, ",")
+		var key mlrval.GroupingKeyBuilder
+		for _, name := range currentSortedFieldNames {
+			key.Add(name)
+		}
+		currentSortedFieldNamesJoined := key.String()
 		previousSortedFieldNames := tr.sortedToOriginal[currentSortedFieldNamesJoined]
 		if previousSortedFieldNames == nil {
 			tr.sortedToOriginal[currentSortedFieldNamesJoined] = currentFieldNames
