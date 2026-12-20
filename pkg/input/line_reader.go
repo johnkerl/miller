@@ -133,36 +133,31 @@ func (r *MultiIRSLineReader) Read() (string, error) {
 		return "", io.EOF
 	}
 
-	line := ""
+	var buf []byte
 
 	for {
+		piece, err := r.underlying.ReadBytes(r.end_irs)
 
-		piece, err := r.underlying.ReadString(r.end_irs)
-
-		// If we have EOF and a non-empty line, defer the EOF return to the next Read call.
-		if len(piece) > 0 && lib.IsEOF(err) {
-			r.eof = true
-			err = nil
+		if lib.IsEOF(err) {
+			buf = append(buf, piece...)
+			// If we have EOF and accumulated data, defer the EOF return to the next Read call.
+			if len(buf) > 0 {
+				r.eof = true
+				return string(buf), nil
+			}
+			return "", io.EOF
 		}
 
 		if err != nil {
-			return line, err // includes io.EOF as a non-error "error" case
+			buf = append(buf, piece...)
+			return string(buf), err
 		}
 
-		if strings.HasSuffix(piece, r.irs) {
-			piece = piece[:len(piece)-r.irs_len]
-			line += piece
-			break
+		buf = append(buf, piece...)
+		if len(buf) >= r.irs_len && string(buf[len(buf)-r.irs_len:]) == r.irs {
+			return string(buf[:len(buf)-r.irs_len]), nil
 		}
-
-		if r.eof {
-			line += piece
-			break
-		}
-
 	}
-
-	return line, nil
 }
 
 type lineReaderResult struct {
