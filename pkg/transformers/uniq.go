@@ -377,6 +377,20 @@ func (tr *TransformerUniq) getFieldNamesForGrouping(
 	return tr.fieldNames
 }
 
+// With -x the fields kept can vary from record to record. Equal values
+// under different names (e.g. a=7 and b=7) belong to different groups.
+func (tr *TransformerUniq) withFieldNames(names []string, valuesKey string) string {
+	if !tr.invertFieldNames {
+		return valuesKey
+	}
+	var key mlrval.GroupingKeyBuilder
+	for _, name := range names {
+		key.Add(name)
+	}
+	key.Add(valuesKey)
+	return key.String()
+}
+
 func (tr *TransformerUniq) Transform(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
@@ -538,8 +552,10 @@ func (tr *TransformerUniq) transformNumDistinctOnly(
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
-		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.getFieldNamesForGrouping(inrec))
+		fieldNames := tr.getFieldNamesForGrouping(inrec)
+		groupingKey, ok := inrec.GetSelectedValuesJoined(fieldNames)
 		if ok {
+			groupingKey = tr.withFieldNames(fieldNames, groupingKey)
 			iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 			if !present {
 				tr.countsByGroup.Put(groupingKey, int64(1))
@@ -574,6 +590,7 @@ func (tr *TransformerUniq) transformWithCounts(
 
 		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(fieldNamesForGrouping)
 		if ok {
+			groupingKey = tr.withFieldNames(fieldNamesForGrouping, groupingKey)
 			iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 			if !present {
 				tr.countsByGroup.Put(groupingKey, int64(1))
@@ -620,18 +637,20 @@ func (tr *TransformerUniq) transformWithoutCounts(
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
-		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(tr.getFieldNamesForGrouping(inrec))
+		fieldNames := tr.getFieldNamesForGrouping(inrec)
+		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(fieldNames)
 		if !ok {
 			return nil
 		}
 
+		groupingKey = tr.withFieldNames(fieldNames, groupingKey)
 		iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 		if !present {
 			tr.countsByGroup.Put(groupingKey, int64(1))
 			tr.valuesByGroup.Put(groupingKey, selectedValues)
 			outrec := mlrval.NewMlrmapAsRecord()
 
-			for i, fieldNameForGrouping := range tr.getFieldNamesForGrouping(inrec) {
+			for i, fieldNameForGrouping := range fieldNames {
 				outrec.PutCopy(
 					fieldNameForGrouping,
 					selectedValues[i],
