@@ -47,6 +47,7 @@ THE SOFTWARE.
 //     %z  UTC offset in the form +HHMM or -HHMM.
 //     %Z  Time zone name. UTC, EST, CST
 //     %c  Locale’s date and time representation. Shorthand for "%a %b %e %H:%M:%S %Y".
+//     %v  Shorthand for "%e-%b-%Y".
 //     %x  Locale’s date representation. Shorthand for "%m/%d/%y".
 //     %X  Locale’s time representation. Shorthand for "%H:%M:%S".
 //     %%  A literal '%' character.
@@ -627,6 +628,7 @@ var shorthandReplacer = strings.NewReplacer(
 	"%F", "%Y-%m-%d",
 	"%R", "%H:%M",
 	"%r", "%I:%M:%S %p",
+	"%v", "%e-%b-%Y",
 )
 
 // expandShorthands handles C-library shorthands while preserving escaped percent signs.

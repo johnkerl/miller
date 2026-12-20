@@ -9,6 +9,7 @@ end {
   print strptime("01/02/70 14:20", "%D %R");
   print strptime("01/02/70 14:20", "%D %U"); # no such format code
   print fmtnum(strptime("1971-01-01T00:00:00.123456Z", "%Y-%m-%dT%H:%M:%S.%fZ"), "%.6f");
+  print strptime(strftime(1709552468, "%v %T"), "%v %T");
   print strptime(strftime(259200, "%F %T %u"), "%F %T %u");
   print strptime(strftime(259200, "%F %T %w"), "%F %T %w");
   print strptime("1970-01-04 0", "%F %u");
