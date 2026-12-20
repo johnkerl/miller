@@ -206,7 +206,7 @@ func (tr *TransformerFraction) Transform(
 
 		if hasAll {
 			sumsForGroup := tr.sums[groupingKey]
-			var cumusForGroup map[string]*mlrval.Mlrval = nil
+			cumusForGroup := tr.cumus[groupingKey]
 			if sumsForGroup == nil {
 				sumsForGroup = make(map[string]*mlrval.Mlrval)
 				tr.sums[groupingKey] = sumsForGroup
