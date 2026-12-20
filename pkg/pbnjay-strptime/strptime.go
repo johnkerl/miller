@@ -312,7 +312,19 @@ func strptime_tz(
 				// the literal "." may be absent (e.g. "2022-04-03 17:38:20 UTC" vs "2022-04-03 17:38:20.123 UTC").
 				if dotOptional {
 					dotSearch := partBetweenPercentSigns[1:]
-					sil = strings.Index(strptimeInput[inputIdx:], dotSearch)
+					remaining := strptimeInput[inputIdx:]
+					sil = strings.Index(remaining, dotSearch)
+					// In %S.%f%z the offset sign ends whole seconds when the
+					// fraction is absent. A later dot may belong to a literal.
+					if partBetweenPercentSigns == "S." && partsIndex+2 < nparts &&
+						partsBetweenPercentSigns[partsIndex+1] == "f" &&
+						strings.HasPrefix(partsBetweenPercentSigns[partsIndex+2], "z") {
+						sign := strings.IndexAny(remaining, "+-")
+						if sign > 0 && sign <= len(templateComponent) && (sil < 0 || sign < sil) {
+							sil = sign
+							interveningLen = 0
+						}
+					}
 					if sil == -1 {
 						// Try without the dot: find the first char of the literal after %f
 						if partsIndex+1 < nparts {
