@@ -29,6 +29,7 @@ func MlrvalDecodeFromYAML(decoder *yaml.Decoder) (*Mlrval, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	yamlTimestampsToStrings(&node)
 	var doc interface{}
 	err = node.Decode(&doc)
 	if err != nil {
@@ -42,6 +43,18 @@ func MlrvalDecodeFromYAML(decoder *yaml.Decoder) (*Mlrval, bool, error) {
 		return nil, false, err
 	}
 	return mv, false, nil
+}
+
+// yamlTimestampsToStrings retags timestamps as strings, for map keys as well as
+// values. Miller has no date type, and decoding them to time.Time would lose the
+// original text.
+func yamlTimestampsToStrings(node *yaml.Node) {
+	if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!timestamp" {
+		node.Tag = "!!str"
+	}
+	for _, child := range node.Content {
+		yamlTimestampsToStrings(child)
+	}
 }
 
 // mlrvalFromYAMLNative converts a YAML-decoded value (map[interface{}]interface{},
