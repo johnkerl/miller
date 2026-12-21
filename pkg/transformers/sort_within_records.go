@@ -228,14 +228,24 @@ func (tr *TransformerSortWithinRecords) sortMapByKeyRecursively(m *mlrval.Mlrmap
 	other := mlrval.NewMlrmapAsRecord()
 	for _, key := range keys {
 		val := m.Get(key)
-		if val != nil {
-			if sub := val.GetMap(); sub != nil {
-				tr.sortMapByKeyRecursively(sub)
-			}
-		}
+		tr.sortNestedMaps(val)
 		other.PutReference(key, val)
 	}
 	*m = *other
+}
+
+// Only map keys are reordered; array element positions are preserved.
+func (tr *TransformerSortWithinRecords) sortNestedMaps(val *mlrval.Mlrval) {
+	if val == nil {
+		return
+	}
+	if sub := val.GetMap(); sub != nil {
+		tr.sortMapByKeyRecursively(sub)
+	} else {
+		for _, element := range val.GetArray() {
+			tr.sortNestedMaps(element)
+		}
+	}
 }
 
 // ----------------------------------------------------------------
@@ -339,12 +349,7 @@ func (tr *TransformerSortWithinRecords) transformRecursively(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
-		if tr.doNatural {
-			tr.sortMapByKeyRecursively(inrec)
-		} else {
-			inrec.SortByKeyRecursively()
-		}
+		tr.sortMapByKeyRecursively(inrecAndContext.Record)
 	}
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // including end-of-stream marker
 	return nil
