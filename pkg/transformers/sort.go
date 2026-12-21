@@ -5,48 +5,57 @@
 //
 // * CLI syntax is "mlr sort -f a -nr x".
 //
-// * We first consume all input records and for each extract the string values
-//   of fields a and x. For each uniq combination of a-value (e.g. "red",
-//   "green", "blue") and x-value (e.g. "1", "1.0", "2.4") -- e.g.
-//   pairs ["red","1"], and so on -- we keep a linked list of all the records
-//   having those sort-key values, in the order encountered.
-//
-// * For each of those unique sort-key-value combinations, we also parse the
-//   numerical fields at this point into an array of union-string-double.
-//   E.g. the list ["red", "1.0"] maps to the array ["red", 1.0].
-//
-// * The pairing of parsed-value array the linked list of same-key-value records
-//   is called a *bucket* or a *group*. E.g the records
+// * We consume all input records and for each extract the string values of
+//   fields a and x. For each uniq combination of a-value (e.g. "red", "green",
+//   "blue") and x-value (e.g. "1", "1.0", "2.4") -- e.g. pairs ["red","1"],
+//   and so on -- we make a *bucket* or a *group*. E.g. the records
 //     {"a":"red","b":"circle","x":"1.0","y":"3.9"}
 //     {"a":"red","b":"square","x":"1.0","z":"5.7", "q":"even"}
 //   would both land in the ["red","1.0"] group.
 //
-// * Groups are retained in a hash map: the key is the string-list of the form
-//   ["red","1.0"] and the value is the pairing of parsed-value array ["red",1.0]
-//   and linked list of records.
+// * A group does not hold its records. It holds the array of Mlrvals for its
+//   sort-key values (e.g. ["red", 1.0]) and a count of its records. All records
+//   having sort keys are kept in a single slice, in the order encountered, each
+//   one paired with a pointer to its group.
 //
-// * Once all the input records are ingested into this hash map, we copy the
-//   group-pointers into an array and sort it: this being the pairing of
-//   parsed-value array and linked list of records. The comparator callback for
-//   the sort walks through the parsed-value arrays one slot at a time,
-//   looking at the first difference, e.g. if one has "a"="red" and the other
-//   has "a"="blue". If the first field matches then the sort moves to the
-//   second field, and so on.
+// * Groups are retained in a slice, in order of first appearance. A hash map
+//   keyed by the joined string values finds the group for each new record. Two
+//   values with the same spelling can sort differently, such as the JSON number
+//   1 and the JSON string "1" in a numeric sort. Then they get separate groups,
+//   and the hash map holds whichever of them was made most recently. So there
+//   can be more than one group for the same string key.
+//
+// * At end of stream we sort the slice of groups. The comparator walks through
+//   the Mlrval arrays one slot at a time, looking at the first difference, e.g.
+//   if one has "a"="red" and the other has "a"="blue". If the first field
+//   matches then the comparison moves to the second field, and so on.
 //
 // * Note in particular that string keys ["a":"red","x":"1"] and
-//   ["a":"red","x":"1.0"] map to different groups, but will sort equally.
+//   ["a":"red","x":"1.0"] map to different groups, but will sort equally. The
+//   sort is stable, so records from those two groups must come out interleaved
+//   just as they came in, not one whole group after the other. To do this, each
+//   run of equal groups reserves one contiguous range of the output, sized by
+//   the sum of their counts, and the groups in the run share a cursor pointing
+//   to the next free slot in that range. Then we make one pass over the
+//   records, in input order, placing each at its group's cursor.
 //
+// * The exception is numeric ties which are only approximate (see
+//   approximateSortTie): those groups don't share a range, so input order is
+//   not guaranteed between them.
+//
+// * Records lacking any of the sort fields are output last, in the order
+//   encountered.
 
 package transformers
 
 import (
 	"fmt"
+	"math"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
-	"github.com/johnkerl/miller/v6/pkg/lib"
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
 	"github.com/johnkerl/miller/v6/pkg/types"
 )
@@ -336,20 +345,23 @@ func transformerSortParseCLI(
 }
 
 // Example:
-// * mlr sort -f a -n i
+// * mlr sort -f a -nf i
 // * group-by field-name list is "a,i"
 // * input record 'a=pan,b=pan,i=1,x=0.3467,y=0.7268'
 //   o values at a,i are "pan",1
-//   o grouping key for the ordered map from string to record-group is the string "pan,1"
-//   o we also need a map from "pan,1" to the array of mlrvals ["pan", 1].
+//   o grouping key for the map from string to group is the string "pan,1"
+//   o the group holds the array of Mlrvals ["pan", 1] and a count of 1
 // * next input record 'a=eks,b=pan,i=2,x=0.7586,y=0.5221'
 //   o values at a,i are "eks",2
-//   o grouping key for the ordered map from string to record-group is the string "eks,2"
-//   o we also need a map from "eks,2" to the array of mlrvals ["eks", 2].
-// * what gets sorted are the group-heading arrays of mlrvals:
-//   o make an array [ ("pan,1", ["pan", 1]), ("eks,2", ["eks", 2])
-//   o sort that
-// * output is simply for each slot in the array, emit each record in the group
+//   o grouping key for the map from string to group is the string "eks,2"
+//   o the group holds the array of Mlrvals ["eks", 2] and a count of 1
+// * what gets sorted are the groups:
+//   o the slice is [ ["pan", 1], ["eks", 2] ]
+//   o sorting it gives [ ["eks", 2], ["pan", 1] ]
+// * the sorted groups reserve output slots: slot 0 for "eks,2" and slot 1 for
+//   "pan,1"
+// * output is made by placing each record, in input order, into the next slot
+//   for its group
 
 type TransformerSort struct {
 	// -- Input
@@ -358,10 +370,12 @@ type TransformerSort struct {
 	doMoveToHead      bool
 
 	// -- State
-	// Map from string to record slices:
-	recordListsByGroup *lib.OrderedMap[*[]*types.RecordAndContext]
-	// Map from string to []*lib.Mlrval:
-	groupHeads *lib.OrderedMap[[]*mlrval.Mlrval]
+	// Map from grouping-key string to the latest group made for that string:
+	byKey map[string]*GroupingKeysAndMlrvals
+	// All groups, in order of first appearance until sorted:
+	groups []*GroupingKeysAndMlrvals
+	// All records having the sort keys, in input order:
+	records    []sortRecord
 	spillGroup []*types.RecordAndContext // e.g. sort by field "a" -- this is for records lacking a field named "a"
 }
 
@@ -376,17 +390,59 @@ func NewTransformerSort(
 		comparatorFuncs:   comparatorFuncs,
 		doMoveToHead:      doMoveToHead,
 
-		recordListsByGroup: lib.NewOrderedMap[*[]*types.RecordAndContext](),
-		groupHeads:         lib.NewOrderedMap[[]*mlrval.Mlrval](),
-		spillGroup:         []*types.RecordAndContext{},
+		byKey:      make(map[string]*GroupingKeysAndMlrvals),
+		spillGroup: []*types.RecordAndContext{},
 	}
 
 	return tr, nil
 }
 
 type GroupingKeysAndMlrvals struct {
-	groupingKey string
-	mlrvals     []*mlrval.Mlrval
+	mlrvals []*mlrval.Mlrval // sort-key values
+	count   int              // number of records in this group
+	next    *int             // next output slot, shared by a run of equal groups
+}
+
+type sortRecord struct {
+	record *types.RecordAndContext
+	group  *GroupingKeysAndMlrvals
+}
+
+func (tr *TransformerSort) compare(a, b *GroupingKeysAndMlrvals) int {
+	for k, comparator := range tr.comparatorFuncs {
+		if result := comparator(a.mlrvals[k], b.mlrvals[k]); result != 0 {
+			return result
+		}
+	}
+	return 0
+}
+
+// Numeric comparison can report a tie without establishing an equivalence
+// relation. NaN ties with any number, and distinct large integers can round
+// to the same float. Don't let either bridge otherwise unequal groups.
+func approximateSortTie(a, b *mlrval.Mlrval) bool {
+	f, ok := a.GetFloatValue()
+	if !ok || !b.IsNumeric() {
+		return false
+	}
+	if math.IsNaN(f) {
+		return true
+	}
+	i, ok := b.GetIntValue()
+	return ok && f == float64(i) && (f >= 1<<63 || int64(f) != i)
+}
+
+func (tr *TransformerSort) canSharePosition(a, b *GroupingKeysAndMlrvals) bool {
+	if tr.compare(a, b) != 0 {
+		return false
+	}
+	for k, x := range a.mlrvals {
+		y := b.mlrvals[k]
+		if approximateSortTie(x, y) || approximateSortTie(y, x) {
+			return false
+		}
+	}
+	return true
 }
 
 func (tr *TransformerSort) Transform(
@@ -406,82 +462,53 @@ func (tr *TransformerSort) Transform(
 			}
 		}
 
-		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(
-			tr.groupByFieldNames,
-		)
+		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(tr.groupByFieldNames)
 		if !ok {
 			tr.spillGroup = append(tr.spillGroup, inrecAndContext)
 			return nil
 		}
 
-		recordListForGroup := tr.recordListsByGroup.Get(groupingKey)
-		if recordListForGroup == nil {
-			records := []*types.RecordAndContext{}
-			recordListForGroup = &records
-			tr.recordListsByGroup.Put(groupingKey, recordListForGroup)
-			tr.groupHeads.Put(groupingKey, selectedValues)
+		group := tr.byKey[groupingKey]
+		// JSON strings and numbers can have the same spelling but sort differently.
+		if group == nil || tr.compare(group, &GroupingKeysAndMlrvals{mlrvals: selectedValues}) != 0 {
+			group = &GroupingKeysAndMlrvals{mlrvals: selectedValues}
+			tr.byKey[groupingKey] = group
+			tr.groups = append(tr.groups, group)
 		}
-
-		*recordListForGroup = append(*recordListForGroup, inrecAndContext)
-
-	} else { // End of record stream
-
-		// At this point, in the above example, groupHeads is:
-		//
-		// {
-		//   "pan,1" : ["pan", 1],
-		//   "eks,2" : ["eks", 2]
-		// }
-		//
-		// We need to make an array like
-		//
-		// [
-		//   [ "pan,1", ["pan', 1],
-		//   [ "eks,2", ["eks', 2]
-		// ]
-
-		groupingKeysAndMlrvals := groupHeadsToArray(tr.groupHeads)
-
-		// Go sort API: for ascending sort, return true if element i < element j.
-		sort.Slice(groupingKeysAndMlrvals, func(i, j int) bool {
-			for k, comparator := range tr.comparatorFuncs {
-				result := comparator(
-					groupingKeysAndMlrvals[i].mlrvals[k],
-					groupingKeysAndMlrvals[j].mlrvals[k],
-				)
-				if result < 0 {
-					return true
-				} else if result > 0 {
-					return false
-				}
-			}
-			return false
-		})
-
-		// Now output the groups
-		for _, groupingKeyAndMlrvals := range groupingKeysAndMlrvals {
-			recordsInGroup := tr.recordListsByGroup.Get(groupingKeyAndMlrvals.groupingKey)
-			*outputRecordsAndContexts = append(*outputRecordsAndContexts, *recordsInGroup...)
-		}
-
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, tr.spillGroup...)
-
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
+		group.count++
+		tr.records = append(tr.records, sortRecord{inrecAndContext, group})
+		return nil
 	}
+
+	// End of record stream.
+	//
+	// In the above example, the groups slice is now
+	//
+	// [
+	//   ["pan", 1],
+	//   ["eks", 2]
+	// ]
+	//
+	// and we sort it. The comparator returns negative, zero, or positive when
+	// the first group sorts before, with, or after the second.
+	slices.SortFunc(tr.groups, tr.compare)
+
+	// Reserve a range for each run of equal groups.
+	offset := len(*outputRecordsAndContexts)
+	for i, group := range tr.groups {
+		if i > 0 && tr.canSharePosition(tr.groups[i-1], group) {
+			group.next = tr.groups[i-1].next
+		} else {
+			group.next = new(offset)
+		}
+		offset += group.count
+	}
+	out := slices.Grow(*outputRecordsAndContexts, len(tr.records)+len(tr.spillGroup)+1)[:offset]
+	for _, entry := range tr.records {
+		out[*entry.group.next] = entry.record
+		(*entry.group.next)++
+	}
+	out = append(out, tr.spillGroup...)
+	*outputRecordsAndContexts = append(out, inrecAndContext)
 	return nil
-}
-
-func groupHeadsToArray(groupHeads *lib.OrderedMap[[]*mlrval.Mlrval]) []GroupingKeysAndMlrvals {
-	retval := make([]GroupingKeysAndMlrvals, groupHeads.FieldCount)
-
-	i := 0
-	for entry := groupHeads.Head; entry != nil; entry = entry.Next {
-		retval[i] = GroupingKeysAndMlrvals{
-			groupingKey: entry.Key,
-			mlrvals:     entry.Value,
-		}
-		i++
-	}
-
-	return retval
 }
