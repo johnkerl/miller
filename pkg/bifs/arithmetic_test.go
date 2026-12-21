@@ -67,6 +67,34 @@ func TestBIF_plus_binary_overflow(t *testing.T) {
 	floatval, ok := output.GetFloatValue()
 	assert.True(t, ok)
 	assert.Equal(t, 18446744073709552000.0, floatval)
+
+	// math.MinInt64 + math.MinInt64 wraps to exactly 0.
+	floatval, ok = BIF_plus_binary(mlrval.FromInt(math.MinInt64), mlrval.FromInt(math.MinInt64)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, -18446744073709551616.0, floatval)
+}
+
+func TestBIF_minus_binary_overflow(t *testing.T) {
+	// 0 - math.MinInt64 wraps back to math.MinInt64.
+	floatval, ok := BIF_minus_binary(mlrval.FromInt(0), mlrval.FromInt(math.MinInt64)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775808.0, floatval)
+
+	floatval, ok = BIF_minus_binary(mlrval.FromInt(1), mlrval.FromInt(math.MinInt64)).GetFloatValue()
+	assert.True(t, ok)
+	assert.Equal(t, 9223372036854775809.0, floatval)
+
+	intval, ok := BIF_minus_binary(mlrval.FromInt(0), mlrval.FromInt(math.MinInt64+1)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MaxInt64), intval)
+
+	intval, ok = BIF_minus_binary(mlrval.FromInt(-1), mlrval.FromInt(math.MinInt64)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(math.MaxInt64), intval)
+
+	intval, ok = BIF_minus_binary(mlrval.FromInt(0), mlrval.FromInt(math.MaxInt64)).GetIntValue()
+	assert.True(t, ok)
+	assert.Equal(t, int64(-math.MaxInt64), intval)
 }
 
 func TestBIF_pow_int_int(t *testing.T) {

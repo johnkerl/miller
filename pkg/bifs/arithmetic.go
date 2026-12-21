@@ -88,7 +88,7 @@ func plus_n_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 			overflowed = true
 		}
 	} else if a < 0 {
-		if b < 0 && c > 0 {
+		if b < 0 && c >= 0 {
 			overflowed = true
 		}
 	}
@@ -144,7 +144,7 @@ func minus_n_ii(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	c := a - b
 
 	overflowed := false
-	if a > 0 {
+	if a >= 0 {
 		if b < 0 && c < 0 {
 			overflowed = true
 		}
