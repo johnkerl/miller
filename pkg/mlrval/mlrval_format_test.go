@@ -232,3 +232,38 @@ func TestFormatterFormatFloat(t *testing.T) {
 		assert.Equal(t, c.expected, formatter.FormatFloat(c.input), c.format)
 	}
 }
+
+func TestFormatterLiteralPercent(t *testing.T) {
+	// "%%" is a literal percent sign, as in C printf, and is not a second conversion
+	cases := []struct {
+		format   string
+		input    *Mlrval
+		expected string
+	}{
+		{"%d%%", FromInt(12), "12%"},
+		{"%.1f%%", FromFloat(12.34), "12.3%"},
+		{"%%%d", FromInt(5), "%5"},
+		{"%5.1lf%% done", FromFloat(99.5), " 99.5% done"},
+		{"%_d%%", FromInt(1234567), "1,234,567%"},
+		{"%s%%", FromString("abc"), "abc%"},
+	}
+	for _, c := range cases {
+		formatter, err := GetFormatter(c.format)
+		if assert.Nil(t, err, c.format) {
+			assert.Equal(t, c.expected, formatter.Format(c.input).String(), c.format)
+		}
+	}
+
+	formatter, err := GetFormatter("%.1f%%")
+	if assert.Nil(t, err) {
+		assert.Equal(t, "12.3%", formatter.FormatFloat(12.34))
+	}
+}
+
+func TestFormatterPercentErrors(t *testing.T) {
+	// A '%' that doesn't start a "%%" is still a second conversion and is refused
+	for _, format := range []string{"%d%d", "%d %", "%%", "no percent"} {
+		_, err := GetFormatter(format)
+		assert.NotNil(t, err, format)
+	}
+}

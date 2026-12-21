@@ -83,14 +83,26 @@ func GetFormatter(
 func newFormatter(
 	userLevelFormatString string,
 ) (IFormatter, error) {
-	numPercents := strings.Count(userLevelFormatString, "%")
-	if numPercents < 1 {
-		return nil, fmt.Errorf("unhandled format string \"%s\": no leading \"%%\"", userLevelFormatString)
+	// Find the one '%' that starts the conversion. As in C, "%%" is a literal
+	// percent sign, as in "%.1f%%", and is passed through to Go's fmt as is.
+	percentIndex := -1
+	for i := 0; i < len(userLevelFormatString); i++ {
+		if userLevelFormatString[i] != '%' {
+			continue
+		}
+		if i+1 < len(userLevelFormatString) && userLevelFormatString[i+1] == '%' {
+			i++
+			continue
+		}
+		if percentIndex >= 0 {
+			return nil, fmt.Errorf(
+				"unhandled format string \"%s\": needs no \"%%\" after the first", userLevelFormatString,
+			)
+		}
+		percentIndex = i
 	}
-	if numPercents > 1 {
-		return nil, fmt.Errorf(
-			"unhandled format string \"%s\": needs no \"%%\" after the first", userLevelFormatString,
-		)
+	if percentIndex < 0 {
+		return nil, fmt.Errorf("unhandled format string \"%s\": no leading \"%%\"", userLevelFormatString)
 	}
 
 	// Miller 5 and below required C format strings compatible with 64-bit ints
@@ -100,7 +112,6 @@ func newFormatter(
 	// The kind of formatter depends on the conversion verb after the '%', not
 	// on the end of the string: there may be text after the verb, as in
 	// "%d items" or "[%.3f]".
-	percentIndex := strings.Index(userLevelFormatString, "%")
 	prefix := userLevelFormatString[:percentIndex+1]
 	rest := userLevelFormatString[percentIndex+1:]
 
