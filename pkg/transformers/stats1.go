@@ -607,8 +607,7 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 	ok bool,
 ) {
 
-	var key mlrval.GroupingKeyBuilder
-	groupByFieldValues = lib.NewOrderedMap[*mlrval.Mlrval]()
+	var fields []*mlrval.MlrmapEntry
 	for pe := inrec.Head; pe != nil; pe = pe.Next {
 		groupByFieldName := pe.Key
 		if !tr.matchGroupByFieldName(groupByFieldName) {
@@ -619,11 +618,31 @@ func (tr *TransformerStats1) getGroupByFieldNamesWithRegexes(
 		// for output at the end of the record stream.
 		tr.groupByFieldNamesForOutput.Put(groupByFieldName, true)
 
-		groupByFieldValue := pe.Value.Copy()
-		key.Add(groupByFieldValue.String())
-		groupByFieldValues.Put(groupByFieldName, groupByFieldValue)
+		fields = append(fields, pe)
+	}
+
+	// Regexes can match different fields or the same fields in a different
+	// order. Sort only the names used for the key, preserving output order.
+	slices.SortFunc(fields, func(a, b *mlrval.MlrmapEntry) int {
+		return strings.Compare(a.Key, b.Key)
+	})
+	var key mlrval.GroupingKeyBuilder
+	for _, field := range fields {
+		key.Add(field.Key)
+		key.Add(field.Value.String())
 	}
 	groupingKey = key.String()
+
+	// Aggregates only need the first record's group values for output.
+	if !tr.doIterativeStats && tr.slidingWindowSize == 0 {
+		if values := tr.groupingKeysToGroupByFieldValues[groupingKey]; values != nil {
+			return groupingKey, values, true
+		}
+	}
+	groupByFieldValues = lib.NewOrderedMap[*mlrval.Mlrval]()
+	for _, field := range fields {
+		groupByFieldValues.Put(field.Key, field.Value.Copy())
+	}
 
 	return groupingKey, groupByFieldValues, true
 }

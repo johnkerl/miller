@@ -1,0 +1,1 @@
+mlr stats1 -a sum --gx '^v$' -f v test/input/stats1-reordered-groups.dkvp
