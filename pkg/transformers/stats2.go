@@ -335,7 +335,7 @@ func (tr *TransformerStats2) ingest(
 		if mval1 == nil || mval2 == nil { // Key absent in current record
 			continue
 		}
-		if mval1.IsVoid() || mval2.IsVoid() { // Key present in current record but with empty value
+		if mval1.IsVoid() || mval2.IsVoid() || mval1.IsNull() || mval2.IsNull() { // Key present in current record but with empty or JSON-null value
 			continue
 		}
 
@@ -450,7 +450,7 @@ func (tr *TransformerStats2) fit(
 					// Note R2, cov, corr, etc have no non-trivial fit-function
 					mval1 := record.Get(valueFieldName1)
 					mval2 := record.Get(valueFieldName2)
-					if mval1 != nil && mval2 != nil && !mval1.IsVoid() && !mval2.IsVoid() { // empty values are skipped
+					if mval1 != nil && mval2 != nil && !mval1.IsVoid() && !mval2.IsVoid() && !mval1.IsNull() && !mval2.IsNull() { // empty and JSON-null values are skipped
 						accumulator.Fit(
 							mval1.GetNumericToFloatValueOrDie(),
 							mval2.GetNumericToFloatValueOrDie(),

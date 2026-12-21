@@ -1,0 +1,1 @@
+mlr --ijson --ojson stats2 -a linreg-ols --fit -f x,y test/input/json-null-values.json
