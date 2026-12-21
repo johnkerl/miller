@@ -1,0 +1,6 @@
+released: 2024-01-05
+at: 2024-01-05T01:02:03+05:30
+base: &base {when: 2024-02-03}
+copy: *base
+2024-03-04: date as key
+list: [2024-05-06, 7]
