@@ -203,6 +203,9 @@ func getRecordBatchExplicitTSVHeader(
 		fields := reader.fieldSplitter.Split(line)
 
 		if reader.headerStrings == nil {
+			for i := range fields {
+				fields[i] = lib.TSVDecodeField(fields[i])
+			}
 			reader.headerStrings = fields
 			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
 			// Get data lines on subsequent loop iterations
