@@ -555,3 +555,119 @@ func TestOptionalFractionBeforeNumericZone(t *testing.T) {
 		assert.Error(t, err, input)
 	}
 }
+
+func TestCentury(t *testing.T) {
+	validCases := []struct {
+		name   string
+		input  string
+		format string
+		want   time.Time
+	}{
+		// Adjacent %C%y.
+		{"adjacent_2024", "2024-03-04", "%C%y-%m-%d", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"adjacent_1969", "1969-12-31", "%C%y-%m-%d", time.Date(1969, 12, 31, 0, 0, 0, 0, time.UTC)},
+		{"adjacent_0024", "0024-03-04", "%C%y-%m-%d", time.Date(24, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"adjacent_9999", "9999-12-31", "%C%y-%m-%d", time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)},
+		// Overriding %y's 1969-2068 pivot.
+		{"override_1924", "19 24-03-04", "%C %y-%m-%d", time.Date(1924, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"override_2099", "20 99-03-04", "%C %y-%m-%d", time.Date(2099, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"override_1865", "18 65-04-09", "%C %y-%m-%d", time.Date(1865, 4, 9, 0, 0, 0, 0, time.UTC)},
+		// %y before %C and shorthands %x/%D.
+		{"y_before_C", "24-03-04 19", "%y-%m-%d %C", time.Date(1924, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"x_before_C", "03/04/24 19", "%x %C", time.Date(1924, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"C_before_x", "19 03/04/24", "%C %x", time.Date(1924, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"C_before_D", "20 03/04/99", "%C %D", time.Date(2099, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"adjacent_yC", "2419", "%y%C", time.Date(1924, 1, 1, 0, 0, 0, 0, time.UTC)},
+		// Standalone %C (defaults %y to 00).
+		{"standalone_20", "20", "%C", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"standalone_19_md", "19-06-15", "%C-%m-%d", time.Date(1900, 6, 15, 0, 0, 0, 0, time.UTC)},
+		{"standalone_0", "0-01-01", "%C-%m-%d", time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"standalone_9", "9-03-04", "%C-%m-%d", time.Date(900, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"standalone_09", "09-03-04", "%C-%m-%d", time.Date(900, 3, 4, 0, 0, 0, 0, time.UTC)},
+		// Single-digit century + single-digit %y and digit-prefixed literal.
+		{"single_C_and_y", "9 4-03-04", "%C %y-%m-%d", time.Date(904, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"digit_literal_single", "900-03-04", "%C00-%m-%d", time.Date(900, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"digit_literal_double", "2000-03-04", "%C00-%m-%d", time.Date(2000, 3, 4, 0, 0, 0, 0, time.UTC)},
+		// Numeric literals and optional fractions immediately following %C or deferred %y.
+		{"numeric_literal_after_C", "20 03-01", "%C %m-01", time.Date(2000, 3, 1, 0, 0, 0, 0, time.UTC)},
+		{"numeric_literal_after_deferred_y", "24 03-01 19", "%y %m-01 %C", time.Date(1924, 3, 1, 0, 0, 0, 0, time.UTC)},
+		{"hour_literal_after_C", "20 12:04:05", "%C %H:04:05", time.Date(2000, 1, 1, 12, 0, 0, 0, time.UTC)},
+		{"frac_seconds_after_C", "20 05.123", "%C %S.%f", time.Date(2000, 1, 1, 0, 0, 5, 123000000, time.UTC)},
+		{"frac_seconds_absent_after_C", "20 05", "%C %S.%f", time.Date(2000, 1, 1, 0, 0, 5, 0, time.UTC)},
+		// Valid leap year.
+		{"leap_2000", "20 00-02-29", "%C %y-%m-%d", time.Date(2000, 2, 29, 0, 0, 0, 0, time.UTC)},
+		{"standalone_leap_2000", "20-02-29", "%C-%m-%d", time.Date(2000, 2, 29, 0, 0, 0, 0, time.UTC)},
+		// %C with %Y in both orders (%Y takes precedence).
+		{"C_and_Y", "20 2024-03-04", "%C %Y-%m-%d", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"Y_and_C", "2024-03-04 20", "%Y-%m-%d %C", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"Y_precedence", "19 2024-03-04", "%C %Y-%m-%d", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		// Whitespace directives (%n/%t).
+		{"tab_single_C", "9\t24-03-04", "%C%t%y-%m-%d", time.Date(924, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"newline_C_y", "20\n24-03-04", "%C%n%y-%m-%d", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"absent_n_C_y", "2024-03-04", "%C%n%y-%m-%d", time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)},
+		// Between fractional %S and %M.
+		{"between_frac_S_and_M", "05.123 20 04", "%S %C %M", time.Date(2000, 1, 1, 0, 4, 5, 123000000, time.UTC)},
+		// Optional .%f absent.
+		{"optional_frac_after_C", "20-03-04", "%C.%f-%m-%d", time.Date(2000, 3, 4, 0, 0, 0, 0, time.UTC)},
+		{"optional_frac_before_C", "05 20", "%S.%f %C", time.Date(2000, 1, 1, 0, 0, 5, 0, time.UTC)},
+		// Escaped percent before C.
+		{"escaped_percent_C", "%C 70-01-01", "%%C %y-%m-%d", time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"escaped_percent_then_C", "%19 24-03-04", "%%%C %y-%m-%d", time.Date(1924, 3, 4, 0, 0, 0, 0, time.UTC)},
+	}
+
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, Check(tc.format))
+			got, err := Parse(tc.input, tc.format)
+			require.NoError(t, err, "input %q format %q", tc.input, tc.format)
+			assert.Equal(t, tc.want, got.UTC(), "input %q format %q", tc.input, tc.format)
+		})
+	}
+
+	t.Run("ParseLocation", func(t *testing.T) {
+		loc := time.FixedZone("TEST", 3600)
+		got, err := ParseLocation("19 24-03-04 12:00:00", "%C %y-%m-%d %T", loc)
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(1924, 3, 4, 11, 0, 0, 0, time.UTC), got.UTC())
+	})
+
+	mismatchCases := []struct {
+		input  string
+		format string
+	}{
+		{"", "%C"},
+		{"-03-04", "%C-%m-%d"},
+		{" 9-03-04", "%C-%m-%d"},
+		{"-1-03-04", "%C-%m-%d"},
+		{"2x-03-04", "%C-%m-%d"},
+		{"200-03-04", "%C-%m-%d"},
+		{"2024-03-04", "%C-%m-%d"},
+		{"2024", "%C"},
+		{"20/03-04", "%C-%m-%d"},
+		{"19-123-01", "%C-%y-%m"},
+		{"19-ab-01", "%C-%y-%m"},
+		{"19- 4-01", "%C-%y-%m"},
+		{"19-", "%C-%y"},
+		{"20", "%C%y"},
+	}
+	for _, tc := range mismatchCases {
+		t.Run("mismatch/"+tc.format+"/"+tc.input, func(t *testing.T) {
+			_, err := Parse(tc.input, tc.format)
+			require.ErrorIs(t, err, ErrFormatMismatch)
+		})
+	}
+
+	for _, tc := range []struct {
+		input  string
+		format string
+	}{
+		{"19 00-02-29", "%C %y-%m-%d"},
+		{"00-02-29 19", "%y-%m-%d %C"},
+		{"19-02-29", "%C-%m-%d"},
+	} {
+		t.Run("non_leap/"+tc.format+"/"+tc.input, func(t *testing.T) {
+			_, err := Parse(tc.input, tc.format)
+			assert.Error(t, err)
+		})
+	}
+}

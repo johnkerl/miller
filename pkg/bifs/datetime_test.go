@@ -24,6 +24,9 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%Y-%m-%d %H:%M:%S",
 		"%F %k:%M:%S",
 		"%F %l:%M:%S %p",
+		"%C%y-%m-%d %T",
+		"%C %x %X",
+		"%Y-%m-%d %T %C",
 	}
 
 	epochSecondsValues := []int64{

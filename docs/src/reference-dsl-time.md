@@ -321,6 +321,7 @@ Available format strings for `strptime`:
 | `%b` |  Abbreviated English month name. |
 | `%B` |  Full English month name. |
 | `%c` |  Equivalent to `%a %b %e %H:%M:%S %Y`. |
+| `%C` |  Century number (year / 100), 00–99; leading zero optional. |
 | `%d` |  Day of the month as a zero-padded decimal number. |
 | `%D` |  Equivalent to `%m/%d/%y`. |
 | `%e` |  Day of the month as a space-padded decimal number. |
@@ -352,6 +353,8 @@ Available format strings for `strptime`:
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
 
 Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
+
+Century (`%C`) combines with `%y` (defaulting the year within the century to `00` when `%y` is absent); when `%Y` is also present, `%Y` determines the year.
 
 Examples:
 
