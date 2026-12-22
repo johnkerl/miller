@@ -232,7 +232,7 @@ func (tr *TransformerRename) transformWithRegexes(
 			for pe := inrec.Head; pe != nil; pe = pe.Next {
 				oldName := pe.Key
 				if tr.doGsub {
-					newName := regex.ReplaceAllString(oldName, replacement)
+					newName := lib.RegexCompiledGsub(oldName, regex, replacement, replacementCaptureMatrix)
 					if newName != oldName {
 						inrec.Rename(oldName, newName)
 					}
