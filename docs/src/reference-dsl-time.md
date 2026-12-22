@@ -338,6 +338,7 @@ Available format strings for `strptime`:
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
+| `%s` |  Integer seconds since the epoch, optionally negative. |
 | `%S` |  Second as a zero-padded decimal number. |
 | `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
@@ -352,6 +353,8 @@ Available format strings for `strptime`:
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
 
 Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
+
+With `%s`, the result is that number of seconds since the epoch, regardless of timezone. A fraction read with `%f` is added to it, so `-1.5` with `%s.%f` is `-0.5`, matching how `strftime` writes `%s` and `%N`. Any other fields are parsed but not used.
 
 Examples:
 

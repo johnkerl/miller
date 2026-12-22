@@ -44,6 +44,8 @@ THE SOFTWARE.
 //         modes: when format has ".%f", the literal "." and fractional digits are
 //         optional (e.g. "2022-04-03 17:38:20 UTC", "2022-04-03 17:38:20. UTC", or
 //         "2022-04-03 17:38:20.123 UTC" all parse with "%Y-%m-%d %H:%M:%S.%f UTC").
+//     %s  Integer seconds since the epoch, optionally negative. This sets the time by
+//         itself: %f adds a fraction, and other fields are parsed but not used.
 //     %z  UTC offset in the form +HHMM or -HHMM.
 //     %Z  Time zone name. UTC, EST, CST
 //     %c  Locale’s date and time representation. Shorthand for "%a %b %e %H:%M:%S %Y".
@@ -64,6 +66,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -160,6 +163,9 @@ func strptime_tz(
 	goLibTemplate := ""
 	// inputIdx: index into strptimeInput (the date string). Format is walked via partsIndex.
 	inputIdx := 0
+	// %s has no Go-library template, so its value is kept here rather than in goLibInput.
+	epochSeconds := int64(0)
+	haveEpochSeconds := false
 	firstComponent := true // no leading space before first component (avoids Go parse quirks)
 
 	partsBetweenPercentSigns := strings.Split(strptimeFormat, "%")
@@ -281,12 +287,15 @@ func strptime_tz(
 				return time.Time{}, ErrFormatMismatch
 			}
 			sil = 1
-		} else if formatCode == 'A' || formatCode == 'B' {
+		} else if formatCode == 'A' || formatCode == 'B' || formatCode == 's' {
 			remaining := strptimeInput[inputIdx:]
-			if formatCode == 'A' {
+			switch formatCode {
+			case 'A':
 				sil = fullNameLen(remaining, time.Sunday, time.Saturday)
-			} else {
+			case 'B':
 				sil = fullNameLen(remaining, time.January, time.December)
+			case 's':
+				sil = epochSecondsLen(remaining)
 			}
 			if sil != -1 {
 				literal := partBetweenPercentSigns[1:]
@@ -467,6 +476,15 @@ func strptime_tz(
 				day := time.Weekday((digit - '0') % 7)
 				goLibTemplate += templateComponent + sep
 				goLibInput += day.String()[:3] + sep
+			} else if formatCode == 's' {
+				var err error
+				epochSeconds, err = strconv.ParseInt(strptimeInput[inputIdx:inputIdx+sil], 10, 64)
+				if err != nil {
+					return time.Time{}, ErrFormatMismatch
+				}
+				haveEpochSeconds = true
+				goLibTemplate += sep
+				goLibInput += sep
 			} else if formatCode == 'p' {
 				goLibTemplate += templateComponent + sep
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
@@ -505,6 +523,15 @@ func strptime_tz(
 	if _debug {
 		fmt.Printf("goLibInput        \"%s\"\n", goLibInput)
 		fmt.Printf("goLibTemplate     \"%s\"\n", goLibTemplate)
+	}
+
+	if haveEpochSeconds {
+		// The timezone doesn't affect %s. Parse the other fields to validate them, and to get any fraction.
+		t, err := time.ParseInLocation(goLibTemplate, goLibInput, time.UTC)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return time.Unix(epochSeconds, int64(t.Nanosecond())).UTC(), nil
 	}
 
 	// Now call the Go time library with template and input formatted the way it wants.
@@ -546,6 +573,17 @@ func fullNameLen[T interface {
 		}
 	}
 	return -1
+}
+
+// epochSecondsLen returns the length of the optionally negative decimal integer at the
+// start of s, or -1 if there is none.
+func epochSecondsLen(s string) int {
+	digits := strings.TrimPrefix(s, "-")
+	n := len(digits) - len(strings.TrimLeft(digits, "0123456789"))
+	if n == 0 {
+		return -1
+	}
+	return len(s) - len(digits) + n
 }
 
 // zeroPadLeft pads s with leading zeros to length n. If s is already >= n chars or
@@ -660,6 +698,7 @@ var (
 		'm': "01",
 		'M': "04",
 		'p': "PM",
+		's': "", // handled separately: Go has no template for this
 		'S': "05",
 		'u': "Mon",
 		'w': "Mon",
