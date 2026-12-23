@@ -534,6 +534,72 @@ func TestNumericWeekdays(t *testing.T) {
 	}
 }
 
+func TestEpochSeconds(t *testing.T) {
+	assert.NoError(t, Check("%s"))
+
+	location, err := time.LoadLocation("Asia/Istanbul")
+	require.NoError(t, err)
+	t.Setenv("TZ", "America/Sao_Paulo")
+
+	for _, tc := range []struct {
+		input, format string
+		seconds       int64
+		nanoseconds   int64
+	}{
+		{"0", "%s", 0, 0},
+		{"1709552468", "%s", 1709552468, 0},
+		{"-1", "%s", -1, 0},
+		{"9223372036854775807", "%s", 9223372036854775807, 0},
+		{"-9223372036854775808", "%s", -9223372036854775808, 0},
+		{"[1709552468]", "[%s]", 1709552468, 0},
+		{"1709552468%", "%s%%", 1709552468, 0},
+		{"1709552468.25", "%s.%f", 1709552468, 250000000},
+		{"1709552468", "%s.%f", 1709552468, 0},
+		{"1709552468.25 UTC", "%s.%f UTC", 1709552468, 250000000},
+		{"1709552468 UTC", "%s.%f UTC", 1709552468, 0},
+		{"at 1709552468.25", "at %s.%f", 1709552468, 250000000},
+		// As with strftime, the fraction counts forward from the whole seconds.
+		{"-1.5", "%s.%f", -1, 500000000},
+		// Other fields are parsed but don't change the result.
+		{"1709552468 1999", "%s%n%Y", 1709552468, 0},
+		{"1999-12-31 1709552468 +0300", "%F %s %z", 1709552468, 0},
+		{"Monday 1709552468 March", "%A %s %B", 1709552468, 0},
+		{"1709552468 08.25", "%s %S", 1709552468, 250000000},
+	} {
+		want := time.Unix(tc.seconds, tc.nanoseconds)
+		got, err := Parse(tc.input, tc.format)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+
+		// Seconds since the epoch don't depend on the timezone.
+		got, err = ParseLocal(tc.input, tc.format)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+
+		got, err = ParseLocation(tc.input, tc.format, location)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+	}
+
+	for _, tc := range []struct{ input, format string }{
+		{"", "%s"},
+		{"-", "%s"},
+		{"--1", "%s"},
+		{"+1", "%s"},
+		{" 1", "%s"},
+		{"abc", "%s"},
+		{"12x", "%s"},
+		{"1.5", "%s"},
+		{"12", "%sx"},
+		{"9223372036854775808", "%s"},
+		{"-9223372036854775809", "%s"},
+		{"1709552468 13", "%s %m"},
+	} {
+		_, err := Parse(tc.input, tc.format)
+		assert.Error(t, err, "%q %q", tc.input, tc.format)
+	}
+}
+
 func TestOptionalFractionBeforeNumericZone(t *testing.T) {
 	for _, tc := range []struct {
 		input, format string
