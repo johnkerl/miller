@@ -77,13 +77,14 @@ func transformerShuffleParseCLI(
 }
 
 type TransformerShuffle struct {
-	recordsAndContexts []*types.RecordAndContext
+	store *types.RecordStore
+	refs  []types.RecordRef
 }
 
 func NewTransformerShuffle() (*TransformerShuffle, error) {
 
 	tr := &TransformerShuffle{
-		recordsAndContexts: []*types.RecordAndContext{},
+		store: types.NewRecordStore(),
 	}
 
 	return tr, nil
@@ -96,45 +97,38 @@ func (tr *TransformerShuffle) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	// Not end of input stream: retain the record, and emit nothing until end of stream.
-	if !inrecAndContext.EndOfStream {
-		tr.recordsAndContexts = append(tr.recordsAndContexts, inrecAndContext)
-
-	} else { // end of record stream
-		// Knuth shuffle:
-		// * Initial permutation is identity.
-		// * Make a pseudorandom permutation using pseudorandom swaps in the image map.
-		n := int64(len(tr.recordsAndContexts))
-		images := make([]int64, n)
-		for i := range n {
-			images[i] = i
-		}
-		unusedStart := int64(0)
-		numUnused := n
-		for i := range n {
-			// Select a pseudorandom element from the pool of unused images.
-			u := lib.RandRange(unusedStart, unusedStart+numUnused)
-			temp := images[u]
-			images[u] = images[i]
-			images[i] = temp
-			// Decrease the size of the pool by 1.  (Yes, unusedStart and k always have the same value.
-			// Using two variables wastes negligible memory and makes the code easier to understand.)
-			unusedStart++
-			numUnused--
-		}
-
-		// Move the record-pointers from slice to array.
-		array := tr.recordsAndContexts
-
-		// Transfer from input array to output list. Because permutations are one-to-one maps,
-		// all input records have ownership transferred exactly once. So, there are no
-		// records to copy here.
-		for i := range n {
-			*outputRecordsAndContexts = append(*outputRecordsAndContexts, array[images[i]])
-		}
-
-		// Emit the stream-terminating null record
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-	}
+	tr.refs = append(tr.refs, tr.store.Add(inrecAndContext))
 	return nil
+}
+
+// EmitHeldRecords implements RecordHolder.
+func (tr *TransformerShuffle) EmitHeldRecords(emit func(*types.RecordAndContext)) {
+	defer tr.store.Clear()
+
+	// Knuth shuffle:
+	// * Initial permutation is identity.
+	// * Make a pseudorandom permutation using pseudorandom swaps in the image map.
+	n := int64(len(tr.refs))
+	images := make([]int64, n)
+	for i := range n {
+		images[i] = i
+	}
+	unusedStart := int64(0)
+	numUnused := n
+	for i := range n {
+		// Select a pseudorandom element from the pool of unused images.
+		u := lib.RandRange(unusedStart, unusedStart+numUnused)
+		temp := images[u]
+		images[u] = images[i]
+		images[i] = temp
+		// Decrease the size of the pool by 1.  (Yes, unusedStart and k always have the same value.
+		// Using two variables wastes negligible memory and makes the code easier to understand.)
+		unusedStart++
+		numUnused--
+	}
+
+	// Because permutations are one-to-one maps, each record is emitted exactly once.
+	for i := range n {
+		emit(tr.store.Get(tr.refs[images[i]]))
+	}
 }

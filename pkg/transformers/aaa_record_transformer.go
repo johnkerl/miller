@@ -45,6 +45,16 @@ type StreamingProducer interface {
 	)
 }
 
+// RecordHolder is implemented by transformers which hold most or all records
+// until end of stream, such as sort and tac. They keep them in a
+// types.RecordStore, since that takes much less memory than the records
+// themselves. ChainTransformer calls EmitHeldRecords at end of stream, rather
+// than Transform, and sends what is emitted downstream in batches. This way,
+// only a few batches at a time need to be in memory in unpacked form.
+type RecordHolder interface {
+	EmitHeldRecords(emit func(*types.RecordAndContext))
+}
+
 type RecordTransformerFunc func(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
@@ -125,7 +135,18 @@ func HandleDefaultDownstreamDone(
 ) {
 	select {
 	case b := <-inputDownstreamDoneChannel:
-		outputDownstreamDoneChannel <- b
+		sendDownstreamDone(outputDownstreamDoneChannel, b)
+	default:
+	}
+}
+
+// sendDownstreamDone tells the upstream verb, or the record-reader, that further
+// data will be ignored. It doesn't block: if the channel is full then upstream
+// has already been told and hasn't looked yet, and it may not look again before
+// we've read what it is sending us.
+func sendDownstreamDone(outputDownstreamDoneChannel chan<- bool, b bool) {
+	select {
+	case outputDownstreamDoneChannel <- b:
 	default:
 	}
 }

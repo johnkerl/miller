@@ -375,8 +375,9 @@ type TransformerSort struct {
 	// All groups, in order of first appearance until sorted:
 	groups []*GroupingKeysAndMlrvals
 	// All records having the sort keys, in input order:
+	store      *types.RecordStore
 	records    []sortRecord
-	spillGroup []*types.RecordAndContext // e.g. sort by field "a" -- this is for records lacking a field named "a"
+	spillGroup []types.RecordRef // e.g. sort by field "a" -- this is for records lacking a field named "a"
 }
 
 func NewTransformerSort(
@@ -390,8 +391,8 @@ func NewTransformerSort(
 		comparatorFuncs:   comparatorFuncs,
 		doMoveToHead:      doMoveToHead,
 
-		byKey:      make(map[string]*GroupingKeysAndMlrvals),
-		spillGroup: []*types.RecordAndContext{},
+		byKey: make(map[string]*GroupingKeysAndMlrvals),
+		store: types.NewRecordStore(),
 	}
 
 	return tr, nil
@@ -404,7 +405,7 @@ type GroupingKeysAndMlrvals struct {
 }
 
 type sortRecord struct {
-	record *types.RecordAndContext
+	record types.RecordRef
 	group  *GroupingKeysAndMlrvals
 }
 
@@ -452,33 +453,39 @@ func (tr *TransformerSort) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
+	inrec := inrecAndContext.Record
 
-		if tr.doMoveToHead {
-			n := len(tr.groupByFieldNames)
-			for i := n - 1; i >= 0; i-- {
-				inrec.MoveToHead(tr.groupByFieldNames[i])
-			}
+	if tr.doMoveToHead {
+		n := len(tr.groupByFieldNames)
+		for i := n - 1; i >= 0; i-- {
+			inrec.MoveToHead(tr.groupByFieldNames[i])
 		}
+	}
 
-		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(tr.groupByFieldNames)
-		if !ok {
-			tr.spillGroup = append(tr.spillGroup, inrecAndContext)
-			return nil
-		}
-
-		group := tr.byKey[groupingKey]
-		// JSON strings and numbers can have the same spelling but sort differently.
-		if group == nil || tr.compare(group, &GroupingKeysAndMlrvals{mlrvals: selectedValues}) != 0 {
-			group = &GroupingKeysAndMlrvals{mlrvals: selectedValues}
-			tr.byKey[groupingKey] = group
-			tr.groups = append(tr.groups, group)
-		}
-		group.count++
-		tr.records = append(tr.records, sortRecord{inrecAndContext, group})
+	groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(tr.groupByFieldNames)
+	if !ok {
+		tr.spillGroup = append(tr.spillGroup, tr.store.Add(inrecAndContext))
 		return nil
 	}
+
+	group := tr.byKey[groupingKey]
+	// JSON strings and numbers can have the same spelling but sort differently.
+	if group == nil || tr.compare(group, &GroupingKeysAndMlrvals{mlrvals: selectedValues}) != 0 {
+		for i, value := range selectedValues {
+			selectedValues[i] = value.CopyDetached()
+		}
+		group = &GroupingKeysAndMlrvals{mlrvals: selectedValues}
+		tr.byKey[groupingKey] = group
+		tr.groups = append(tr.groups, group)
+	}
+	group.count++
+	tr.records = append(tr.records, sortRecord{tr.store.Add(inrecAndContext), group})
+	return nil
+}
+
+// EmitHeldRecords implements RecordHolder.
+func (tr *TransformerSort) EmitHeldRecords(emit func(*types.RecordAndContext)) {
+	defer tr.store.Clear()
 
 	// End of record stream.
 	//
@@ -494,7 +501,7 @@ func (tr *TransformerSort) Transform(
 	slices.SortFunc(tr.groups, tr.compare)
 
 	// Reserve a range for each run of equal groups.
-	offset := len(*outputRecordsAndContexts)
+	offset := 0
 	for i, group := range tr.groups {
 		if i > 0 && tr.canSharePosition(tr.groups[i-1], group) {
 			group.next = tr.groups[i-1].next
@@ -503,12 +510,15 @@ func (tr *TransformerSort) Transform(
 		}
 		offset += group.count
 	}
-	out := slices.Grow(*outputRecordsAndContexts, len(tr.records)+len(tr.spillGroup)+1)[:offset]
+	sorted := make([]types.RecordRef, len(tr.records))
 	for _, entry := range tr.records {
-		out[*entry.group.next] = entry.record
+		sorted[*entry.group.next] = entry.record
 		(*entry.group.next)++
 	}
-	out = append(out, tr.spillGroup...)
-	*outputRecordsAndContexts = append(out, inrecAndContext)
-	return nil
+	for _, ref := range sorted {
+		emit(tr.store.Get(ref))
+	}
+	for _, ref := range tr.spillGroup {
+		emit(tr.store.Get(ref))
+	}
 }

@@ -170,7 +170,7 @@ func (tr *TransformerHead) transformUnkeyed(
 			// data, so as far as we're concerned they can stop sending it. See
 			// ChainTransformer.
 			//TODO: maybe remove: *outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(&inrecAndContext.Context))
-			outputDownstreamDoneChannel <- true
+			sendDownstreamDone(outputDownstreamDoneChannel, true)
 			tr.wroteDownstreamDone = true
 		}
 	} else {
