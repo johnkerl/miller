@@ -857,6 +857,23 @@ GENMD-RUN-COMMAND
 mlr nothing -h
 GENMD-EOF
 
+## paste
+
+GENMD-RUN-COMMAND
+mlr paste --help
+GENMD-EOF
+
+For example, with these two files:
+
+GENMD-RUN-COMMAND
+cat data/paste-left.csv
+cat data/paste-right.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint paste -f data/paste-right.csv data/paste-left.csv
+GENMD-EOF
+
 ## put
 
 GENMD-RUN-COMMAND
