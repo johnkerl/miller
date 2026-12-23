@@ -491,7 +491,8 @@ func (tr *TransformerNest) explodeValuesAcrossRecords(
 	return nil
 }
 
-// putReferenceAfterOrFirst is PutReferenceAfter, but with a nil entry meaning the start of the record.
+// putReferenceAfterOrFirst is PutReferenceAfter, but with a nil entry meaning the start of the record,
+// both as argument and as return value.
 func putReferenceAfterOrFirst(
 	record *mlrval.Mlrmap,
 	entry *mlrval.MlrmapEntry,
@@ -500,7 +501,10 @@ func putReferenceAfterOrFirst(
 ) *mlrval.MlrmapEntry {
 	if entry == nil {
 		record.PrependReference(key, value)
-		return record.GetEntry(key)
+		if record.Head.Key != key { // replaced further on in the record
+			return nil
+		}
+		return record.Head
 	}
 	return record.PutReferenceAfter(entry, key, value)
 }
