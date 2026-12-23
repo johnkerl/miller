@@ -138,12 +138,18 @@ func (mlrmap *Mlrmap) PrependReference(key string, value *Mlrval) {
 	}
 }
 
-// TODO: COMMENT
+// PutReferenceAfter puts a new entry right after the given one. If the record already has a field
+// with that key, its value is replaced where it is, since keys are unique within a record.
 func (mlrmap *Mlrmap) PutReferenceAfter(
 	pe *MlrmapEntry,
 	key string,
 	value *Mlrval,
 ) *MlrmapEntry {
+	if existing := mlrmap.findEntry(key); existing != nil {
+		existing.Value = value
+		return existing
+	}
+
 	if pe == nil || pe.Next == nil {
 		// New entry is supposed to go 'after' old, but there is no such old
 		// entry.  Or, the old entry exists and is at the tail. In either case,
