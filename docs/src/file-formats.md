@@ -674,6 +674,9 @@ is supported for input as well. Use `--imd` for markdown input, `--omd` for mark
 A literal `|` in a field name or value is escaped as `\|` on output so it isn't mistaken for a column
 boundary. On input, `\|` is read back as a literal `|`. Other backslashes are left as they are.
 
+A table row is a single line, so a line break inside a field name or value is written as `<br>`.
+On input, `<br>` is left as it is.
+
 By default, markdown cells are not padded -- which renders identically in a Markdown viewer
 but can be awkward to read or maintain as raw text. Use `--omd-aligned` to pad each column
 to a uniform width so the raw markdown source lines up. This flag implies `--omd`, so you

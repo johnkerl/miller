@@ -1,0 +1,1 @@
+mlr --ijson --omd cat ${CASEDIR}/input.json
