@@ -3,6 +3,7 @@ package transformers
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -91,6 +92,113 @@ func TestSplitPositiveCountsWriteFiles(t *testing.T) {
 			_, err2 := os.Stat(filepath.Join(outDir, "part_2.dkvp"))
 			assert.NoError(t, err1)
 			assert.NoError(t, err2)
+		})
+	}
+}
+
+func TestSplitByBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		flags  []string
+		values []string
+		want   []string
+	}{
+		{
+			"CSV exact fit and repeated header",
+			[]string{"--ocsv", "-b", "11"},
+			[]string{"a,b", "AB", "c"},
+			[]string{"v\n\"a,b\"\nAB\n", "v\nc\n"},
+		},
+		{
+			"UTF-8 and CRLF",
+			[]string{"-b", "10", "--ocsv", "--ors", "crlf"},
+			[]string{"\u00e9", "zz"},
+			[]string{"v\r\n\u00e9\r\n", "v\r\nzz\r\n"},
+		},
+		{
+			"headerless multiline field",
+			[]string{"-b", "8", "--ocsv", "--headerless-csv-output"},
+			[]string{"a\nb", "x", "y"},
+			[]string{"\"a\nb\"\nx\n", "y\n"},
+		},
+		{
+			"record larger than the writer buffer",
+			[]string{"-b", "8KiB"},
+			[]string{strings.Repeat("x", 8189), "z"},
+			[]string{"v=" + strings.Repeat("x", 8189) + "\n", "v=z\n"},
+		},
+		{"empty input", []string{"-b", "1MB"}, nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			args := append([]string{"split", "--folder", dir, "--prefix", "part", "--suffix", "txt", "-v"}, tc.flags...)
+			argi := 0
+			tr, err := transformerSplitParseCLI(&argi, len(args), args, cli.DefaultOptions(), true)
+			require.NoError(t, err)
+			var records []*mlrval.Mlrmap
+			for _, value := range tc.values {
+				rec := mlrval.NewMlrmapAsRecord()
+				rec.PutCopy("v", mlrval.FromString(value))
+				records = append(records, rec)
+			}
+			out := runTransformerOnRecords(t, tr, records)
+			assert.Equal(t, records, out)
+			files, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			require.Len(t, files, len(tc.want))
+			for i, expected := range tc.want {
+				data, err := os.ReadFile(filepath.Join(dir, files[i].Name()))
+				require.NoError(t, err)
+				assert.Equal(t, expected, string(data))
+			}
+		})
+	}
+}
+
+func TestSplitByBytesOversizedRecord(t *testing.T) {
+	dir := t.TempDir()
+	next := filepath.Join(dir, "split_2.csv")
+	require.NoError(t, os.WriteFile(next, []byte("original"), 0600))
+	args := []string{"split", "--ocsv", "-b", "5", "--folder", dir}
+	argi := 0
+	tr, err := transformerSplitParseCLI(&argi, len(args), args, cli.DefaultOptions(), true)
+	require.NoError(t, err)
+	ctx := types.NewContext()
+	var out []*types.RecordAndContext
+	for _, value := range []string{"ok", "too"} {
+		rec := mlrval.NewMlrmapAsRecord()
+		rec.PutCopy("v", mlrval.FromString(value))
+		ctx.UpdateForInputRecord()
+		err = tr.Transform(types.NewRecordAndContext(rec, ctx), &out, nil, nil)
+		if value == "ok" {
+			require.NoError(t, err)
+		}
+	}
+	require.ErrorContains(t, err, "6 bytes")
+	assert.ErrorContains(t, err, "5 bytes")
+	data, err := os.ReadFile(filepath.Join(dir, "split_1.csv"))
+	require.NoError(t, err)
+	assert.Equal(t, "v\nok\n", string(data))
+	data, err = os.ReadFile(next)
+	require.NoError(t, err)
+	assert.Equal(t, "original", string(data))
+}
+
+func TestSplitByBytesRejectsInvalidOptions(t *testing.T) {
+	for _, flags := range [][]string{
+		{"-b"}, {"-b", "0"}, {"-b", "-1"}, {"-b", "12x"}, {"-b", "9223372036854775807GB"},
+		{"-b", "10", "-a"}, {"-b", "10", "-n", "2"}, {"-m", "2", "-b", "10"},
+		{"-g", "v", "-b", "10"}, {"-b", "10", "--opprint"}, {"-b", "10", "--ojson"},
+	} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "unused")
+			args := append([]string{"split", "--folder", dir}, flags...)
+			for _, construct := range []bool{false, true} {
+				argi := 0
+				_, err := transformerSplitParseCLI(&argi, len(args), args, cli.DefaultOptions(), construct)
+				require.ErrorContains(t, err, "-b")
+			}
+			assert.NoDirExists(t, dir)
 		})
 	}
 }

@@ -2738,6 +2738,8 @@ Example: if input is a=1,b=,c=3 then output is a=1,c=3.
 Usage: mlr split [options] {filename}
 Options:
 -n {n}       Cap output file sizes at N records.
+-b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+             KB, MB, GB, KiB, MiB, or GiB.
 -m {m}       Produce M files, round-robining records among them.
 -g {a,b,c}   Write separate files with records having distinct values for the
              specified field names.
@@ -2750,7 +2752,10 @@ Options:
 -e           Do NOT URL-escape names of output files.
 -j {J}       String used to join filename parts. Default "_".
 -h|--help    Show this message.
-Exactly one of -m, -n, or -g must be supplied.
+Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -2759,6 +2764,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10
