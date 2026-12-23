@@ -1,0 +1,13 @@
+[
+{
+  "Package": "foo",
+  "Depends": ["libc6 (>= 2.0)", "libfoo (>= 1.2)", "libbar"],
+  "Description": "short\nparagraph one\n\nparagraph two",
+  "Version": "1"
+},
+{
+  "Package": "bar",
+  "Description": "final blank line is kept\ntext\n",
+  "Version": "2"
+}
+]
