@@ -123,9 +123,10 @@ type Reader struct {
 	Comma rune
 
 	// Comment, if not 0, is the comment character. Lines beginning with the
-	// Comment character without preceding whitespace are ignored.
-	// With leading whitespace the Comment character becomes part of the
-	// field, even if TrimLeadingSpace is true.
+	// Comment character are returned as a single field, and LastIsComment
+	// returns true for them. With leading whitespace the Comment character
+	// becomes part of the field, unless TrimLeadingSpace is true.
+	// MILLER-SPECIFIC UPDATE: Comment is compared as a single byte, not as a rune.
 	// Comment must be a valid rune and must not be \r, \n,
 	// or the Unicode replacement character (0xFFFD).
 	// It must also not be equal to Comma.
@@ -181,6 +182,9 @@ type Reader struct {
 
 	// lastRecord is a record cache and only used when ReuseRecord == true.
 	lastRecord []string
+
+	// MILLER-SPECIFIC UPDATE: whether the last record returned by Read is a comment line.
+	lastIsComment bool
 }
 
 // NewReader returns a new Reader that reads from r.
@@ -207,6 +211,14 @@ func (r *Reader) Read() (record []string, err error) {
 		record, err = r.readRecord(nil)
 	}
 	return record, err
+}
+
+// LastIsComment is MILLER-SPECIFIC: it returns whether the record most recently
+// returned by Read is a comment line, as opposed to data. The caller can't tell
+// from the record itself, since a double-quoted field like "#abc" is data even
+// though its contents start with the comment character.
+func (r *Reader) LastIsComment() bool {
+	return r.lastIsComment
 }
 
 // FieldPos returns the line and column corresponding to
@@ -328,8 +340,13 @@ func (r *Reader) readRecord(dst []string) ([]string, error) {
 	// * User comments get passed through as intended, without being reformatted;
 	// * Users can do things like `# a"b` in their comments without getting an
 	//   imbalanced-double-quote error.
-	if r.Comment != 0 && nextRune(line) == r.Comment {
-		return []string{string(line)}, nil
+	if r.Comment != 0 {
+		prefix := []byte{byte(r.Comment)}
+		r.lastIsComment = bytes.HasPrefix(line, prefix) ||
+			r.TrimLeadingSpace && bytes.HasPrefix(bytes.TrimLeftFunc(line, unicode.IsSpace), prefix)
+		if r.lastIsComment {
+			return []string{string(line)}, nil
+		}
 	}
 
 	if errRead == io.EOF {
