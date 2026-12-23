@@ -504,13 +504,34 @@ func bif_unformat_aux(input1, input2 *mlrval.Mlrval, inferTypes bool) *mlrval.Ml
 	templatePieces = templatePieces[1:]
 
 	n := len(templatePieces)
+	if n == 0 && remaining != "" {
+		return mlrval.FromError(
+			fmt.Errorf(
+				"unformat(\"%s\", \"%s\"): unmatched trailing text \"%s\"",
+				input1.OriginalString(),
+				input2.OriginalString(),
+				remaining,
+			),
+		)
+	}
 	for i, templatePiece := range templatePieces {
 
 		var index int
-		if i == n-1 && templatePiece == "" {
-			// strings.Index("", ...) will match the *start* of what's
-			// remaining, whereas we want it to match the end.
-			index = len(remaining)
+		if i == n-1 {
+			// strings.Index will match the *first* occurrence in what's
+			// remaining, whereas we want the last piece to match the end.
+			if !strings.HasSuffix(remaining, templatePiece) {
+				return mlrval.FromError(
+					fmt.Errorf(
+						"unformat(\"%s\", \"%s\"): component \"%s\" does not end with \"%s\"",
+						input1.OriginalString(),
+						input2.OriginalString(),
+						remaining,
+						templatePiece,
+					),
+				)
+			}
+			index = len(remaining) - len(templatePiece)
 		} else {
 			index = strings.Index(remaining, templatePiece)
 			if index < 0 {
