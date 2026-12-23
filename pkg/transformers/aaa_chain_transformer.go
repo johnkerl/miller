@@ -96,7 +96,8 @@ import (
 // * Most verbs pass a downstrem-done flag on their idchan upstream to their odchan.
 //   The HandleDefaultDownstreamDone function is for this purpose: most verbs use it.
 //
-// * The exceptional verbs are HEAD, TEE, and SEQGEN.
+// * The exceptional verbs are HEAD, TEE, SPLIT, SEQGEN, and PUT/FILTER when
+//   they have end blocks or redirected output.
 //
 // * mlr head is the reason this exists. The problem to solve is that people
 //   want to do 'mlr head -n 10 myhugefile.dat' and have mlr exit as soon as those
