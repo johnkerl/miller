@@ -338,16 +338,16 @@ func (mlrmap *Mlrmap) PutNameWithPositionalIndex(position int64, name *Mlrval) {
 	// and the user does '$[[1]] = $[[2]]'. Then there would be two b's.
 	mapEntry := mlrmap.findEntry(s)
 	if mapEntry != nil && mapEntry != positionalEntry {
-		if mlrmap.keysToEntries != nil {
-			delete(mlrmap.keysToEntries, positionalEntry.Key)
-		}
 		mlrmap.Unlink(mapEntry)
 	}
 
 	lib.InternalCodingErrorIf(s == "")
+	oldKey := positionalEntry.Key
 	positionalEntry.Key = s
 
 	if mlrmap.keysToEntries != nil {
+		// The old name must no longer find this field.
+		delete(mlrmap.keysToEntries, oldKey)
 		mlrmap.keysToEntries[s] = positionalEntry
 	}
 }

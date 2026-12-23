@@ -1,0 +1,1 @@
+mlr put '$[[1]] = "b"; $y = $a; $z = $b' test/input/twelve-fields.dkvp

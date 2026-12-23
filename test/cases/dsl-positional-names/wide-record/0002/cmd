@@ -1,0 +1,1 @@
+mlr put '$b = $b; $[[1]] = "new"; unset $a' test/input/twelve-fields.dkvp
