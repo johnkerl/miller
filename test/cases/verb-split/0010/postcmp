@@ -1,0 +1,2 @@
+${CASEDIR}/part_1.csv.expect ${CASEDIR}/part_1.csv
+${CASEDIR}/part_2.csv.expect ${CASEDIR}/part_2.csv
