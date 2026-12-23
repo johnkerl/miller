@@ -1175,6 +1175,11 @@ func (stepper *tStepperFromFirst) process(
 		return
 	}
 
+	if currval.IsVoid() {
+		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
+		return
+	}
+
 	fromFirst := mlrval.FromInt(0)
 	if stepper.first == nil {
 		stepper.first = currval.Copy()
@@ -1512,6 +1517,13 @@ func (stepper *tStepperEWMA) process(
 	// stepper is combined with a forward-window stepper such as shift_lead,
 	// over heterogeneous data.
 	if currval == nil {
+		return
+	}
+
+	if currval.IsVoid() {
+		for i := range stepper.alphas {
+			currec.PutCopy(stepper.outputFieldNames[i], mlrval.VOID)
+		}
 		return
 	}
 
