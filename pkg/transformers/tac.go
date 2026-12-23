@@ -73,12 +73,13 @@ func transformerTacParseCLI(
 }
 
 type TransformerTac struct {
-	recordsAndContexts []*types.RecordAndContext
+	store *types.RecordStore
+	refs  []types.RecordRef
 }
 
 func NewTransformerTac() (*TransformerTac, error) {
 	return &TransformerTac{
-		recordsAndContexts: []*types.RecordAndContext{},
+		store: types.NewRecordStore(),
 	}, nil
 }
 
@@ -89,14 +90,15 @@ func (tr *TransformerTac) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	if !inrecAndContext.EndOfStream {
-		tr.recordsAndContexts = append(tr.recordsAndContexts, inrecAndContext)
-	} else {
-		// end of stream
-		for i := len(tr.recordsAndContexts) - 1; i >= 0; i-- {
-			*outputRecordsAndContexts = append(*outputRecordsAndContexts, tr.recordsAndContexts[i])
-		}
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(&inrecAndContext.Context))
-	}
+	tr.refs = append(tr.refs, tr.store.Add(inrecAndContext))
 	return nil
+}
+
+// EmitHeldRecords implements RecordHolder.
+func (tr *TransformerTac) EmitHeldRecords(emit func(*types.RecordAndContext)) {
+	defer tr.store.Clear()
+
+	for i := len(tr.refs) - 1; i >= 0; i-- {
+		emit(tr.store.Get(tr.refs[i]))
+	}
 }
