@@ -1,0 +1,18 @@
+[
+{
+  "id": 1,
+  "date": (error),
+  "zip": (error),
+  "ip": (error),
+  "blob": (error)
+},
+{
+  "id": 2,
+  "date": 2023,
+  "zip": 2134,
+  "ip": 10,
+  "blob": {
+    "a": 1
+  }
+}
+]
