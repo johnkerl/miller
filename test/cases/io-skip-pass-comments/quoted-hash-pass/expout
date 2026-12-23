@@ -1,0 +1,4 @@
+{"tag": "#go", "count": 5}
+# a comment, with a "quote"
+{"tag": "#rust", "count": 6}
+{"tag": "plain", "count": 7}

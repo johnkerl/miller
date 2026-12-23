@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 
 	csv "github.com/johnkerl/miller/v6/pkg/go-csv"
 
@@ -112,8 +111,9 @@ type csvScanError struct {
 }
 
 type csvRecordBatch struct {
-	records [][]string
-	errs    []csvScanError
+	records        [][]string
+	commentIndices []int // which of the records are comment lines, in ascending order
+	errs           []csvScanError
 }
 
 // processHandle returns whether the scanner received a downstream-done signal.
@@ -220,6 +220,9 @@ func channelizedCSVRecordScanner(
 				break
 			}
 		} else {
+			if csvReader.LastIsComment() {
+				batch.commentIndices = append(batch.commentIndices, len(batch.records))
+			}
 			batch.records = append(batch.records, csvRecord)
 		}
 
@@ -310,13 +313,19 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		return false
 	}
 
+	commentIndices := batch.commentIndices
 	for recIdx, csvRecord := range batch.records {
 		if reportScanErrorsUpTo(recIdx) {
 			return recordsAndContexts, true
 		}
 
+		isComment := len(commentIndices) > 0 && commentIndices[0] == recIdx
+		if isComment {
+			commentIndices = commentIndices[1:]
+		}
+
 		if reader.needHeader {
-			isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
+			isData := reader.maybeConsumeComment(csvRecord, isComment, context, &recordsAndContexts)
 			if !isData {
 				continue
 			}
@@ -332,7 +341,7 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			continue
 		}
 
-		isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
+		isData := reader.maybeConsumeComment(csvRecord, isComment, context, &recordsAndContexts)
 		if !isData {
 			continue
 		}
@@ -467,26 +476,14 @@ func allUnique(keys []string) bool {
 // data, false otherwise.
 func (reader *RecordReaderCSV) maybeConsumeComment(
 	csvRecord []string,
+	isComment bool,
 	context *types.Context,
 	recordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 ) bool {
-	if reader.readerOptions.CommentHandling == cli.CommentsAreData {
-		// Nothing is to be construed as a comment
+	if !isComment {
 		return true
 	}
 
-	if len(csvRecord) < 1 {
-		// Not a comment
-		return true
-	}
-	leader := csvRecord[0]
-
-	if !strings.HasPrefix(leader, reader.readerOptions.CommentString) {
-		// Not a comment
-		return true
-	}
-
-	// Is a comment
 	if reader.readerOptions.CommentHandling == cli.PassComments {
 		// What we want to do here is simple enough: write the record back into
 		// a buffer -- basically string-join on IFS but with csvWriter's
