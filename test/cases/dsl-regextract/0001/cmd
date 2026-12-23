@@ -1,0 +1,1 @@
+mlr --icsv --ojsonl --from test/input/regextract-empty.csv put '$or_else = regextract_or_else($code, "[a-z]+", "none"); $plus = regextract($code, "[a-z]+"); $star = regextract($code, "[a-z]*")'
