@@ -101,7 +101,7 @@ non_sigil_name  ::= _leading_idchar { _idchar } ;
 
 _hex ::= '0'-'9' | 'A'-'F' | 'a'-'f' ;
 _octaldig ::= '0'-'7' ;
-_string_char ::= "\u0020"-"\u0021" | "\u0023"-"\u005B" | "\u005D"-"\uFFFF" ;
+_string_char ::= "\u0020"-"\u0021" | "\u0023"-"\u005B" | "\u005D"-"\U0010FFFF" ;
 # Octal \123, hex \x42, regex backref \0-\9
 # Regex escapes: \. \* \% \^ \$ \+ \( \) \& for regex patterns like "0\.5"
 # Regex shorthand: \d \s \w \D \S \W for digit, space, word, etc.
@@ -113,7 +113,12 @@ _escape ::= '\\' ( '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' | 'u' _hex _he
          | '.' | '*' | '%' | '^' | '$' | '+' | '(' | ')' | '&'
          | '[' | ']'
          ) ;
-string_literal ::= '"' { _string_char | _escape } '"' ;
+# Accepted in strings but not in bytes literals: regex syntax such as "\A", "\z", and "\p{L}", as well
+# as "\a", "\v", and "\U0001F44D".
+_string_only_escape ::= '\\' ( 'A' | 'B' | 'C' | 'G' | 'H' | 'K' | 'L' | 'N' | 'P' | 'R' | 'U' | 'V' | 'X' | 'Z'
+         | 'a' | 'c' | 'g' | 'h' | 'k' | 'l' | 'p' | 'u' | 'v' | 'x' | 'z'
+         ) ;
+string_literal ::= '"' { _string_char | '\n' | _escape | _string_only_escape } '"' ;
 
 _frac ::= '.' _decdig { _decdig } ;
 _exp ::= ( 'e' | 'E' ) [ '+' | '-' ] _decdig { _decdig } ;

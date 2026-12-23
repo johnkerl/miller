@@ -1,0 +1,2 @@
+# Bytes literals also accept characters outside the BMP
+end { print strlen(b"👍") }
