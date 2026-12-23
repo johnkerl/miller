@@ -491,6 +491,24 @@ func (tr *TransformerNest) explodeValuesAcrossRecords(
 	return nil
 }
 
+// putReferenceAfterOrFirst is PutReferenceAfter, but with a nil entry meaning the start of the record,
+// both as argument and as return value.
+func putReferenceAfterOrFirst(
+	record *mlrval.Mlrmap,
+	entry *mlrval.MlrmapEntry,
+	key string,
+	value *mlrval.Mlrval,
+) *mlrval.MlrmapEntry {
+	if entry == nil {
+		record.PrependReference(key, value)
+		if record.Head.Key != key { // replaced further on in the record
+			return nil
+		}
+		return record.Head
+	}
+	return record.PutReferenceAfter(entry, key, value)
+}
+
 func (tr *TransformerNest) explodePairsAcrossFields(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
@@ -515,26 +533,27 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 			mvalue := originalEntry.Value
 			svalue := mvalue.String()
 
-			recordEntry := originalEntry
+			recordEntry := originalEntry.Prev
+			inrec.Unlink(originalEntry)
 			pieces := lib.SplitString(svalue, tr.nestedFS)
 			for _, piece := range pieces {
 				pair := strings.SplitN(piece, tr.nestedPS, 2)
 				if len(pair) == 2 { // there is a pair
-					recordEntry = inrec.PutReferenceAfter(
+					recordEntry = putReferenceAfterOrFirst(
+						inrec,
 						recordEntry,
 						pair[0],
 						mlrval.FromString(pair[1]),
 					)
 				} else { // there is not a pair
-					recordEntry = inrec.PutReferenceAfter(
+					recordEntry = putReferenceAfterOrFirst(
+						inrec,
 						recordEntry,
 						fieldName,
 						mlrval.FromString(piece),
 					)
 				}
 			}
-
-			inrec.Unlink(originalEntry)
 		}
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
 
@@ -571,17 +590,18 @@ func (tr *TransformerNest) explodePairsAcrossRecords(
 			outrec := inrec.Copy()
 
 			originalEntry := outrec.GetEntry(fieldName)
+			previousEntry := originalEntry.Prev
+			outrec.Unlink(originalEntry)
 
 			// Put the new field where the old one was -- unless there's already a field with the new
 			// name, in which case replace its value.
 			pair := strings.SplitN(piece, tr.nestedPS, 2)
 			if len(pair) == 2 { // there is a pair
-				outrec.PutReferenceAfter(originalEntry, pair[0], mlrval.FromString(pair[1]))
+				putReferenceAfterOrFirst(outrec, previousEntry, pair[0], mlrval.FromString(pair[1]))
 			} else { // there is not a pair
-				outrec.PutReferenceAfter(originalEntry, fieldName, mlrval.FromString(piece))
+				putReferenceAfterOrFirst(outrec, previousEntry, fieldName, mlrval.FromString(piece))
 			}
 
-			outrec.Unlink(originalEntry)
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewRecordAndContext(outrec, &inrecAndContext.Context))
 		}
 
