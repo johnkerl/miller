@@ -31,6 +31,7 @@ THE SOFTWARE.
 //     %B  Month as locale’s full name.
 //     %h  Month as locale’s abbreviated name (alias of %b).
 //     %m  Month as a zero-padded decimal number.
+//     %C  Century number (year / 100) as a decimal number (00-99).
 //     %y  Year without century as a zero-padded decimal number.
 //     %Y  Year with century as a decimal number.
 //     %H  Hour (24-hour clock) as a zero-padded decimal number.
@@ -135,6 +136,12 @@ func strptime_tz(
 
 	// E.g. re-write "%F" to "%Y-%m-%d".
 	strptimeFormat = expandShorthands(strptimeFormat)
+	hasCenturyDirective := hasDirective(strptimeFormat, 'C')
+	hasCentury := false
+	century := 0
+	hasShortYear := false
+	shortYear := 0
+	hasFullYear := false
 	if _debug {
 		fmt.Printf("strptimeInput    \"%s\"\n", strptimeInput)
 	}
@@ -300,6 +307,17 @@ func strptime_tz(
 					sil = -1
 				}
 			}
+		} else if formatCode == 'C' {
+			remaining := strptimeInput[inputIdx:]
+			literal := partBetweenPercentSigns[1:]
+			sil = centuryLen(remaining, literal)
+			if sil == -1 && dotOptional {
+				// Skip the absent .%f and match the literals on either side of it.
+				partsIndex++
+				literal = strings.TrimSuffix(literal, ".") + partsBetweenPercentSigns[partsIndex][1:]
+				interveningLen = len(literal)
+				sil = centuryLen(remaining, literal)
+			}
 		} else if sil > 0 {
 			if formatCode == 'e' || formatCode == 'k' || formatCode == 'l' {
 				// The leading pad can look like the separator in "%e %T" or "%l %p".
@@ -421,6 +439,28 @@ func strptime_tz(
 				}
 			}
 
+			if formatCode == 'C' || (formatCode == 'y' && hasCenturyDirective) {
+				val, ok := parseTwoDigitInt(strptimeInput[inputIdx : inputIdx+sil])
+				if !ok {
+					return time.Time{}, ErrFormatMismatch
+				}
+				if formatCode == 'C' {
+					century = val
+					hasCentury = true
+				} else {
+					shortYear = val
+					hasShortYear = true
+				}
+				// Keep adjacent fields separate since %C (with %y) is emitted as a full year after the loop.
+				if !firstComponent && !strings.HasSuffix(goLibTemplate, " ") {
+					goLibInput += " "
+					goLibTemplate += " "
+				}
+				inputIdx += interveningLen + sil
+				partsIndex++
+				continue
+			}
+
 			// Use the format's literal as separator after each value (e.g. "/" for %m/%d/%Y) so Go parses unambiguously.
 			sep := partBetweenPercentSigns[1:]
 			if firstComponent {
@@ -471,6 +511,9 @@ func strptime_tz(
 				goLibTemplate += templateComponent + sep
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
 			} else {
+				if formatCode == 'Y' {
+					hasFullYear = true
+				}
 				comp := strptimeInput[inputIdx : inputIdx+sil]
 				if formatCode == 'k' || formatCode == 'l' {
 					// Go's hour layouts accept digits but have no space-padding form.
@@ -500,6 +543,19 @@ func strptime_tz(
 			fmt.Printf("Extra text on end of strptimeInput\n")
 		}
 		return time.Time{}, ErrFormatMismatch
+	}
+
+	if hasCentury && !hasFullYear {
+		year := century * 100
+		if hasShortYear {
+			year += shortYear
+		}
+		if goLibTemplate != "" && !strings.HasSuffix(goLibTemplate, " ") {
+			goLibTemplate += " "
+			goLibInput += " "
+		}
+		goLibTemplate += "2006"
+		goLibInput += fmt.Sprintf("%04d", year)
 	}
 
 	if _debug {
@@ -532,6 +588,64 @@ const strptimeWhitespace = " \t\n\v\f\r"
 
 func isWhitespaceDirective(code int) bool {
 	return code == 'n' || code == 't'
+}
+
+// hasDirective reports whether an expanded strptime format contains %<code>,
+// skipping escaped %% literals.
+func hasDirective(format string, code byte) bool {
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			continue
+		}
+		i++
+		if i == len(format) {
+			return false
+		}
+		if format[i] == '%' {
+			continue
+		}
+		if format[i] == code {
+			return true
+		}
+	}
+	return false
+}
+
+// centuryLen returns the width (1 or 2) of a century field [00, 99] at the start
+// of s whose following text begins with literal, or -1 if no valid century matches.
+func centuryLen(s, literal string) int {
+	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
+	for _, n := range []int{2, 1} {
+		if len(s) < n {
+			continue
+		}
+		allDigits := true
+		for i := 0; i < n; i++ {
+			if !isDigit(s[i]) {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits && strings.HasPrefix(s[n:], literal) {
+			return n
+		}
+	}
+	return -1
+}
+
+// parseTwoDigitInt parses a 1- or 2-digit non-negative ASCII decimal integer [0, 99].
+func parseTwoDigitInt(s string) (int, bool) {
+	if len(s) == 0 || len(s) > 2 {
+		return 0, false
+	}
+	val := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		val = val*10 + int(s[i]-'0')
+	}
+	return val, true
 }
 
 // fullNameLen returns the length of the matching English weekday or month name, or -1.
@@ -648,6 +762,7 @@ var (
 		'A': "Monday",
 		'b': "Jan",
 		'B': "January",
+		'C': "2006",
 		'h': "Jan",
 		'd': "02",
 		'e': "_2",
