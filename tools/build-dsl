@@ -45,6 +45,14 @@ go run github.com/johnkerl/pgpg/go/generators/cmd/parsegen-code \
   -type MlrParser \
   "$parsejson"
 
+# Building the parser tables takes longer than all the rest of Miller's startup. Have that be done when
+# the DSL is first used, since most commands don't use it.
+for table in Actions Gotos; do
+  perl -0pi -e "s/var MlrParser${table} = (map[^\n]*)\{\n(.*?)\n\}\n/\/\/ MlrParser${table} returns the table, which is built when first needed.\nvar MlrParser${table} = sync.OnceValue(func() \$1 {\n\treturn \$1\{\n\$2\n\}\n})\n/s; s/MlrParser${table}\[state\]/MlrParser${table}()[state]/g" \
+    pkg/parsing/parser/parser.go
+done
+perl -0pi -e 's/\t"strings"\n/\t"strings"\n\t"sync"\n/' pkg/parsing/parser/parser.go
+
 # Remove PGPPG-generated files that are no longer needed
 rm -f pkg/parsing/lexer/acttab.go \
       pkg/parsing/lexer/transitiontable.go \
