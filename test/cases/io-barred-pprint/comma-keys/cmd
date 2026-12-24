@@ -1,0 +1,1 @@
+mlr --ijson --opprint --barred cat test/input/comma-keys.json
