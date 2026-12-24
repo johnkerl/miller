@@ -1,0 +1,1 @@
+mlr --ijson --ojson fraction -f x,y test/input/json-null-values.json
