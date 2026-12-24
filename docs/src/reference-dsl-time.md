@@ -326,6 +326,8 @@ Available format strings for `strptime`:
 | `%e` |  Day of the month as a space-padded decimal number. |
 | `%f` |  Microsecond as a decimal number, zero-padded on the left. |
 | `%F` |  Equivalent to `%Y-%m-%d`. |
+| `%g` |  ISO 8601 week-based year without century as a zero-padded decimal number (00-99). |
+| `%G` |  ISO 8601 week-based year with century as a four-digit decimal number. |
 | `%h` |  Same as `%b`. |
 | `%H` |  Hour (24-hour clock) as a zero-padded decimal number. |
 | `%I` |  Hour (12-hour clock) as a zero-padded decimal number. |
@@ -343,6 +345,7 @@ Available format strings for `strptime`:
 | `%T` |  Equivalent to `%H:%M:%S`. |
 | `%u` |  Numeric weekday, Monday (1) through Sunday (7). |
 | `%v` |  Equivalent to `%e-%b-%Y`. |
+| `%V` |  ISO 8601 week number of the year (Monday as the first day of the week, 01-53). |
 | `%w` |  Numeric weekday, Sunday (0) through Saturday (6). |
 | `%x` |  Equivalent to `%m/%d/%y`. |
 | `%X` |  Equivalent to `%H:%M:%S`. |
@@ -351,7 +354,7 @@ Available format strings for `strptime`:
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
 
-Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
+Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate calendar dates; combined with `%G`/`%g` and `%V` (and no month/day/day-of-year specifier), they resolve an ISO 8601 week date.
 
 Examples:
 
