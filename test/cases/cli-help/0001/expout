@@ -745,6 +745,12 @@ Options:
                      join nonempty matching values in record order.
 -o {field name}      Output field for --implode --values --across-fields -r.
                      Defaults to the pattern text.
+-g {a,b,c}           Group-by field names. Implodes all other fields across
+                     records, giving one output record per group. Implies
+                     --implode --values --across-records; use this instead of -f
+                     or -r.
+--uniq               With -g, keep only distinct values within each imploded
+                     field, in order of first appearance.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records
@@ -778,10 +784,16 @@ Examples:
   with input record "x=a:1;b:2;c:3,y=d" produces output records
     "a=1,b=2,c=3,y=d"
 
+  mlr nest -g x
+  with input records "x=a,y=1,z=3" and "x=a,y=2,z=3" produces output record
+    "x=a,y=1;2,z=3;3"
+  or, with --uniq,
+    "x=a,y=1;2,z=3"
+
 Notes:
 * With --pairs, --implode doesn't make sense since the original field name has
   been lost.
-* The combination "--implode --values --across-records" is non-streaming:
+* The combination "--implode --values --across-records", and -g, are non-streaming:
   no output records are produced until all input records have been read. In
   particular, this means it won't work in `tail -f` contexts. But all other flag
   combinations result in streaming (`tail -f` friendly) data processing.
