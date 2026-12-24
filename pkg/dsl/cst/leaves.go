@@ -5,6 +5,7 @@ package cst
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/lib"
@@ -67,9 +68,9 @@ func (root *RootNode) BuildLeafNode(
 		return root.BuildRegexLiteralNode(sval), nil
 
 	case asts.NodeType(NodeTypeIntLiteral):
-		return root.BuildIntLiteralNode(sval), nil
+		return root.BuildIntLiteralNode(sval)
 	case asts.NodeType(NodeTypeFloatLiteral):
-		return root.BuildFloatLiteralNode(sval), nil
+		return root.BuildFloatLiteralNode(sval)
 	case asts.NodeType(NodeTypeBoolLiteral):
 		return root.BuildBoolLiteralNode(sval), nil
 	case asts.NodeType(NodeTypeNullLiteral):
@@ -109,9 +110,9 @@ func (root *RootNode) BuildLeafNode(
 	case "bytes_literal":
 		return root.BuildBytesLiteralNode(sval), nil
 	case "int_literal":
-		return root.BuildIntLiteralNode(sval), nil
+		return root.BuildIntLiteralNode(sval)
 	case "float_literal":
-		return root.BuildFloatLiteralNode(sval), nil
+		return root.BuildFloatLiteralNode(sval)
 	case "bool_literal":
 		return root.BuildBoolLiteralNode(sval), nil
 	case "null_literal":
@@ -388,12 +389,32 @@ type IntLiteralNode struct {
 	literal *mlrval.Mlrval
 }
 
-func (root *RootNode) BuildIntLiteralNode(literal string) *IntLiteralNode {
-	ival, ok := lib.TryIntFromString(literal)
-	lib.InternalCodingErrorIf(!ok)
+// BuildIntLiteralNode handles decimal literals which are too large for 64 bits
+// as floats, as is done for data fields. Only hex and octal literals can use
+// all 64 bits for two's-complement negatives.
+func (root *RootNode) BuildIntLiteralNode(literal string) (IEvaluable, error) {
+	if strings.HasPrefix(literal, "0x") || strings.HasPrefix(literal, "0o") {
+		ival, ok := lib.TryIntFromString(literal)
+		if !ok {
+			return nil, fmt.Errorf("mlr: number %s does not fit in 64 bits", literal)
+		}
+		return &IntLiteralNode{
+			literal: mlrval.FromPrevalidatedIntString(literal, ival),
+		}, nil
+	}
+
+	// Base 0 means a leading zero is for octal, as in 0377.
+	ival, err := strconv.ParseInt(literal, 0, 64)
+	if err != nil {
+		// Digits after the leading zero which are not octal, as in 08.
+		ival, err = strconv.ParseInt(literal, 10, 64)
+	}
+	if err != nil {
+		return root.BuildFloatLiteralNode(literal)
+	}
 	return &IntLiteralNode{
 		literal: mlrval.FromPrevalidatedIntString(literal, ival),
-	}
+	}, nil
 }
 func (node *IntLiteralNode) Evaluate(
 	state *runtime.State,
@@ -405,12 +426,14 @@ type FloatLiteralNode struct {
 	literal *mlrval.Mlrval
 }
 
-func (root *RootNode) BuildFloatLiteralNode(literal string) *FloatLiteralNode {
+func (root *RootNode) BuildFloatLiteralNode(literal string) (IEvaluable, error) {
 	fval, ok := lib.TryFloatFromString(literal)
-	lib.InternalCodingErrorIf(!ok)
+	if !ok {
+		return nil, fmt.Errorf("mlr: number %s is out of range for a 64-bit float", literal)
+	}
 	return &FloatLiteralNode{
 		literal: mlrval.FromPrevalidatedFloatString(literal, fval),
-	}
+	}, nil
 }
 func (node *FloatLiteralNode) Evaluate(
 	state *runtime.State,
