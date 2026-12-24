@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,8 @@ var nestOptions = []OptionSpec{
 	{Flag: "-f", Arg: "{field name}", Type: "string", Desc: "Required field name to operate on."},
 	{Flag: "-r", Arg: "{field names}", Type: "regex", Desc: "Regular expression for field names. With --explode, operate on each match. With --implode --values --across-fields, join nonempty matching values in record order."},
 	{Flag: "-o", Arg: "{field name}", Type: "string", Desc: "Output field for --implode --values --across-fields -r. Defaults to the pattern text."},
+	{Flag: "-g", Arg: "{a,b,c}", Type: "csv-list", Desc: "Group-by field names. Implodes all other fields across records, giving one output record per group. Implies --implode --values --across-records; use this instead of -f or -r."},
+	{Flag: "--uniq", Type: "bool", Desc: "With -g, keep only distinct values within each imploded field, in order of first appearance."},
 	{Flag: "--nested-fs", Arg: "{string}", Type: "string", Desc: "Field separator for nested values. Defaults to \";\"."},
 	{Flag: "--nested-ps", Arg: "{string}", Type: "string", Desc: "Pair separator for nested key-value pairs. Defaults to \":\"."},
 	{Flag: "--evar", Arg: "{string}", Type: "string", Desc: "Shorthand for --explode --values --across-records --nested-fs {string}."},
@@ -82,10 +85,17 @@ func transformerNestUsage(
 	fmt.Fprintf(o, "    \"a=1,b=2,c=3,y=d\"\n")
 
 	fmt.Fprintf(o, "\n")
+	fmt.Fprintf(o, "  %s %s -g x\n", argv0, verb)
+	fmt.Fprintf(o, "  with input records \"x=a,y=1,z=3\" and \"x=a,y=2,z=3\" produces output record\n")
+	fmt.Fprintf(o, "    \"x=a,y=1;2,z=3;3\"\n")
+	fmt.Fprintf(o, "  or, with --uniq,\n")
+	fmt.Fprintf(o, "    \"x=a,y=1;2,z=3\"\n")
+
+	fmt.Fprintf(o, "\n")
 	fmt.Fprintf(o, "Notes:\n")
 	fmt.Fprintf(o, "* With --pairs, --implode doesn't make sense since the original field name has\n")
 	fmt.Fprintf(o, "  been lost.\n")
-	fmt.Fprintf(o, "* The combination \"--implode --values --across-records\" is non-streaming:\n")
+	fmt.Fprintf(o, "* The combination \"--implode --values --across-records\", and -g, are non-streaming:\n")
 	fmt.Fprintf(o, "  no output records are produced until all input records have been read. In\n")
 	fmt.Fprintf(o, "  particular, this means it won't work in `tail -f` contexts. But all other flag\n")
 	fmt.Fprintf(o, "  combinations result in streaming (`tail -f` friendly) data processing.\n")
@@ -111,6 +121,8 @@ func transformerNestParseCLI(
 	// Parse local flags
 	fieldName := ""
 	outputName := ""
+	var groupByFieldNames []string
+	doUniq := false
 	doRegexes := false
 	nestedFS := ";"
 	nestedPS := ":"
@@ -162,6 +174,16 @@ func transformerNestParseCLI(
 				return nil, cli.VerbErrorf(verb, "-o requires a nonempty output field name")
 			}
 			outputName = s
+
+		case "-g":
+			ss, err := cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			groupByFieldNames = ss
+
+		case "--uniq":
+			doUniq = true
 
 		case "--explode", "-e":
 			doExplode = true
@@ -242,9 +264,27 @@ func transformerNestParseCLI(
 		nestedFS = ivfs
 	}
 
+	if doUniq && groupByFieldNames == nil {
+		return nil, cli.VerbErrorf(verb, "--uniq requires -g")
+	}
+	if groupByFieldNames != nil {
+		if fieldName != "" || outputName != "" {
+			return nil, cli.VerbErrorf(verb, "-g cannot be combined with -f, -r, or -o")
+		}
+		if (doExplodeSpecified && doExplode) || (doPairsSpecified && doPairs) ||
+			(doAcrossFieldsSpecified && doAcrossFields) {
+			return nil, cli.VerbErrorf(verb, "-g requires --implode --values --across-records")
+		}
+		*pargi = argi
+		if !doConstruct { // All transformers must do this for main command-line parsing
+			return nil, nil
+		}
+		return newTransformerNestByGroup(groupByFieldNames, nestedFS, doUniq), nil
+	}
+
 	if fieldName == "" {
 		transformerNestUsage(os.Stderr)
-		return nil, fmt.Errorf("%s %s: -f or -r is required", "mlr", verb)
+		return nil, fmt.Errorf("%s %s: -f, -r, or -g is required", "mlr", verb)
 	}
 	if !doExplodeSpecified {
 		transformerNestUsage(os.Stderr)
@@ -310,6 +350,11 @@ type TransformerNest struct {
 
 	// For implode across records
 	otherKeysToOtherValuesToBuckets *lib.OrderedMap[*lib.OrderedMap[*tNestBucket]]
+
+	// For implode by group
+	groupByFieldNames []string
+	doUniq            bool
+	groups            *lib.OrderedMap[*tNestGroup]
 
 	recordTransformerFunc RecordTransformerFunc
 }
@@ -380,6 +425,21 @@ func NewTransformerNest(
 	}
 
 	return tr, nil
+}
+
+func newTransformerNestByGroup(
+	groupByFieldNames []string,
+	nestedFS string,
+	doUniq bool,
+) *TransformerNest {
+	tr := &TransformerNest{
+		nestedFS:          cli.SeparatorFromArg(nestedFS), // "pipe" -> "|", etc
+		groupByFieldNames: groupByFieldNames,
+		doUniq:            doUniq,
+		groups:            lib.NewOrderedMap[*tNestGroup](),
+	}
+	tr.recordTransformerFunc = tr.implodeByGroup
+	return tr
 }
 
 func (tr *TransformerNest) Transform(
@@ -743,6 +803,77 @@ func (tr *TransformerNest) implodeValueAcrossRecords(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
 	return nil
+}
+
+// implodeByGroup joins the values of every non-group-by field, with one output
+// record per distinct combination of group-by values. Records lacking any of
+// the group-by fields are passed through.
+func (tr *TransformerNest) implodeByGroup(
+	inrecAndContext *types.RecordAndContext,
+	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
+	inputDownstreamDoneChannel <-chan bool,
+	outputDownstreamDoneChannel chan<- bool,
+) error {
+	if !inrecAndContext.EndOfStream {
+		inrec := inrecAndContext.Record
+
+		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
+		if !ok {
+			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
+			return nil
+		}
+
+		group := tr.groups.Get(groupingKey)
+		if group == nil {
+			group = &tNestGroup{
+				outrec: mlrval.NewMlrmapAsRecord(),
+				values: make(map[string][]string),
+				seen:   make(map[[2]string]bool),
+			}
+			tr.groups.Put(groupingKey, group)
+		}
+
+		for pe := inrec.Head; pe != nil; pe = pe.Next {
+			if !group.outrec.Has(pe.Key) {
+				group.outrec.PutReference(pe.Key, pe.Value)
+			}
+			if slices.Contains(tr.groupByFieldNames, pe.Key) {
+				continue
+			}
+			value := pe.Value.String()
+			if tr.doUniq {
+				if group.seen[[2]string{pe.Key, value}] {
+					continue
+				}
+				group.seen[[2]string{pe.Key, value}] = true
+			}
+			group.values[pe.Key] = append(group.values[pe.Key], value)
+		}
+
+	} else { // end of input stream
+
+		for pe := tr.groups.Head; pe != nil; pe = pe.Next {
+			group := pe.Value
+			for pf := group.outrec.Head; pf != nil; pf = pf.Next {
+				if values, ok := group.values[pf.Key]; ok {
+					pf.Value = mlrval.FromString(strings.Join(values, tr.nestedFS))
+				}
+			}
+			*outputRecordsAndContexts = append(
+				*outputRecordsAndContexts,
+				types.NewRecordAndContext(group.outrec, &inrecAndContext.Context),
+			)
+		}
+
+		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
+	}
+	return nil
+}
+
+type tNestGroup struct {
+	outrec *mlrval.Mlrmap
+	values map[string][]string
+	seen   map[[2]string]bool // field name and value, for --uniq
 }
 
 type tNestBucket struct {
