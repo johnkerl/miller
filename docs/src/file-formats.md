@@ -269,7 +269,7 @@ so without `--lazy-quotes` we get an error:
 <b>mlr --icsv --ojson cat data/lazy-quotes.csv</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-mlr: CSV header/data length mismatch 4 != 1 at filename data/lazy-quotes.csv row 2
+mlr: record on line 2; parse error on line 3, column 16: extraneous or missing " in quoted-field
 </pre>
 
 With `--lazy-quotes`, the quoted field silently absorbs the rest of the file -- including

@@ -206,9 +206,10 @@ func channelizedCSVRecordScanner(
 		if lib.IsEOF(err) {
 			break
 		}
-		if err != nil && csvRecord == nil {
+		if err != nil && !errors.Is(err, csv.ErrFieldCount) {
 			// See https://golang.org/pkg/encoding/csv.
-			// We handle field-count ourselves.
+			// We handle field-count ourselves. With any other error, the
+			// record is nil or lacks the fields from the error onward.
 			var parseErr *csv.ParseError
 			isParseErr := errors.As(err, &parseErr)
 			batch.errs = append(batch.errs, csvScanError{
