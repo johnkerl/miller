@@ -1,0 +1,7 @@
+t=1d2h3m4s
+t=1d 2h 3m 4s
+t=1 d 2 h
+t=-1h 30m
+t= 1h 
+t=1h 5
+t=1h xyz
