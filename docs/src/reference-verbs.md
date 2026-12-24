@@ -1989,6 +1989,9 @@ Options:
                                      main input options; see mlr --help for
                                      details.
 -h|--help                            Show this message.
+If a non-join field has the same name but different values in paired left and right
+records, the right value is kept and a warning is printed to stderr. Use --lp and/or
+--rp to keep both.
 File-format options default to those for the right file names on the Miller
 argument list, but may be overridden for the left file as follows. Please see
 the main "mlr --help" for more information on syntax for these arguments:

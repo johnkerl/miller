@@ -1,0 +1,16 @@
+[
+{
+  "id": 1,
+  "left_name": "a",
+  "left_qty": 3,
+  "name": "foo",
+  "qty": 3
+},
+{
+  "id": 2,
+  "left_name": "b",
+  "left_qty": 2,
+  "name": "bar",
+  "qty": 2
+}
+]
