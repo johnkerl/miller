@@ -18,7 +18,7 @@ func (root *RootNode) BuildStatementNode(
 	switch astNode.Type {
 
 	case asts.NodeType(NodeTypeAssignment):
-		statement, err = root.BuildAssignmentNode(astNode)
+		statement, err = root.BuildAssignmentStatementNode(astNode)
 		if err != nil {
 			return nil, err
 		}
