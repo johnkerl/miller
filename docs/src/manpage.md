@@ -1917,7 +1917,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        -h|--help  Show this message.
        Example: mlr rank -f x data/rank-example.csv
        Example: mlr rank -f x -g g data/rank-example.csv
-       Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+       Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 
    1mregularize0m
        Usage: mlr regularize [options]
