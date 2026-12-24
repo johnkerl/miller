@@ -5,6 +5,7 @@ package mlrval
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/lib"
 )
@@ -213,7 +214,14 @@ func FromIntShowingOctal(input int64) *Mlrval {
 // If on the other hand the user has formatted the same mlrval with
 // "[[%0x04x]]" then its printrep will be "[[0x013a]]" and it will be
 // MT_STRING.  This function supports that.
+//
+// Zero-padded output such as "00017" from "%05d" is also MT_STRING, as it is
+// when read from a data file: scanning it as an int would take it as octal.
 func TryFromIntString(input string) *Mlrval {
+	digits := strings.TrimLeft(input, "+-")
+	if len(digits) > 1 && digits[0] == '0' && '0' <= digits[1] && digits[1] <= '9' {
+		return FromString(input)
+	}
 	intval, ok := lib.TryIntFromString(input)
 	if ok {
 		return FromPrevalidatedIntString(input, intval)

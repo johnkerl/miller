@@ -80,6 +80,15 @@ func TestTryFromIntString(t *testing.T) {
 	mv = TryFromIntString("[123]")
 	assert.Equal(t, MT_STRING, mv.mvtype)
 	assert.True(t, mv.printrepValid, "printrep should be computed")
+
+	for _, input := range []string{"017", "-0000005", "+0017", "00"} {
+		mv = TryFromIntString(input)
+		assert.Equal(t, MT_STRING, mv.mvtype, input)
+		assert.Equal(t, input, mv.String())
+	}
+	for _, input := range []string{"0", "-0", "0x0011", "0b0101", "0o17"} {
+		assert.Equal(t, MT_INT, TryFromIntString(input).mvtype, input)
+	}
 }
 
 func TestFromFloat(t *testing.T) {
