@@ -148,7 +148,7 @@ func BIF_sec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.Ml
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -168,7 +168,7 @@ func BIF_nsec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -272,7 +272,7 @@ func BIF_strftime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 		return errValue
 	}
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -285,7 +285,7 @@ func BIF_strfntime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -687,7 +687,7 @@ func bif_strptime_local_ternary_aux(input1, input2, input3 *mlrval.Mlrval, produ
 	formatString := input2.AcquireStringValue()
 	locationString := input3.AcquireStringValue()
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}

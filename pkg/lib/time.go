@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,13 +29,40 @@ func SetTZFromEnv() error {
 	if filepath.IsAbs(name) {
 		location, err = loadLocationFromTimezoneFile(name)
 	} else {
-		location, err = time.LoadLocation(name)
+		location, err = LoadLocation(name)
 	}
 	if err != nil {
 		return fmt.Errorf("TZ environment variable appears malformed: \"%s\"", tzenv)
 	}
 	time.Local = location
 	return nil
+}
+
+var locationCache = make(map[string]*time.Location)
+var locationCacheMutex sync.Mutex
+
+// LoadLocation is time.LoadLocation with a cache, since that reads and parses the zone's file on every call.
+func LoadLocation(name string) (*time.Location, error) {
+	locationCacheMutex.Lock()
+	location, ok := locationCache[name]
+	locationCacheMutex.Unlock()
+	if ok {
+		return location, nil
+	}
+
+	// Names from record fields are slices of the input line, so don't keep that in memory.
+	name = strings.Clone(name)
+	location, err := time.LoadLocation(name)
+	// Assigning to ENV["TZ"] changes what "Local" means, so don't cache it.
+	if err == nil && name != "Local" {
+		locationCacheMutex.Lock()
+		// Names can come from record fields, and one zone has many valid spellings.
+		if len(locationCache) < cacheMaxSize {
+			locationCache[name] = location
+		}
+		locationCacheMutex.Unlock()
+	}
+	return location, err
 }
 
 func loadLocationFromTimezoneFile(name string) (*time.Location, error) {

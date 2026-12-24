@@ -66,6 +66,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/johnkerl/miller/v6/pkg/lib"
 )
 
 const _ignoreUnsupported = false
@@ -516,7 +518,7 @@ func strptime_tz(
 		if tz == "" {
 			return time.Parse(goLibTemplate, goLibInput)
 		} else {
-			location, err := time.LoadLocation(tz)
+			location, err := lib.LoadLocation(tz)
 			if err != nil {
 				return time.Time{}, err
 			}
