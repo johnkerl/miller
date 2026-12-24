@@ -1,0 +1,8 @@
+# A field value which looks like a number is a valid file name. The files go to
+# the current directory, since prefixing ${CASEDIR} would make a string.
+@s = $id;
+tee > $id, $*;
+print > $id + 1, $id;
+dump > $id + 2, @*;
+emit > $id + 3, @*;
+emitf > $id + 4, @s
