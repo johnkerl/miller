@@ -13,7 +13,7 @@ func BIF_dhms2sec(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 		return mlrval.FromNotStringError("dhms2sec", input1)
 	}
 
-	input := input1.String()
+	input := strings.TrimSpace(input1.String())
 	if input == "" {
 		return mlrval.FromNotStringError("dhms2sec", input1)
 	}
@@ -24,38 +24,34 @@ func BIF_dhms2sec(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 		negate = true
 	}
 
-	remainingInput := input
+	reader := strings.NewReader(input)
 	var seconds int64
 
-	for remainingInput != "" {
+	for reader.Len() > 0 {
 		var n int64
-		var rest string
+		var unit string
 
-		_, err := fmt.Sscanf(remainingInput, "%d%s", &n, &rest)
+		// Take only one character for the unit, leaving the rest for the next pass.
+		_, err := fmt.Fscanf(reader, "%d%1s", &n, &unit)
 		if err != nil {
 			return mlrval.FromError(err)
 		}
-		if len(rest) < 1 {
-			return mlrval.FromErrorString("dhms2sec: input too short")
-		}
-		unitPart := rest[0]
-		remainingInput = rest[1:]
 
-		switch unitPart {
-		case 'd':
+		switch unit {
+		case "d":
 			seconds += n * 86400
-		case 'h':
+		case "h":
 			seconds += n * 3600
-		case 'm':
+		case "m":
 			seconds += n * 60
-		case 's':
+		case "s":
 			seconds += n
 		default:
 			return mlrval.FromError(
 				fmt.Errorf(
-					"dhms2sec(\"%s\"): unrecognized unit '%c'",
+					"dhms2sec(\"%s\"): unrecognized unit '%s'",
 					input1.OriginalString(),
-					unitPart,
+					unit,
 				),
 			)
 		}
@@ -72,7 +68,7 @@ func BIF_dhms2fsec(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 		return mlrval.FromNotStringError("dhms2fsec", input1)
 	}
 
-	input := input1.String()
+	input := strings.TrimSpace(input1.String())
 	if input == "" {
 		return mlrval.FromNotStringError("dhms2fsec", input1)
 	}
@@ -83,38 +79,34 @@ func BIF_dhms2fsec(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 		negate = true
 	}
 
-	remainingInput := input
+	reader := strings.NewReader(input)
 	var seconds float64
 
-	for remainingInput != "" {
+	for reader.Len() > 0 {
 		var f float64
-		var rest string
+		var unit string
 
-		_, err := fmt.Sscanf(remainingInput, "%f%s", &f, &rest)
+		// Take only one character for the unit, leaving the rest for the next pass.
+		_, err := fmt.Fscanf(reader, "%f%1s", &f, &unit)
 		if err != nil {
 			return mlrval.FromError(err)
 		}
-		if len(rest) < 1 {
-			return mlrval.FromErrorString("dhms2fsec: input too short")
-		}
-		unitPart := rest[0]
-		remainingInput = rest[1:]
 
-		switch unitPart {
-		case 'd':
+		switch unit {
+		case "d":
 			seconds += f * 86400.0
-		case 'h':
+		case "h":
 			seconds += f * 3600.0
-		case 'm':
+		case "m":
 			seconds += f * 60.0
-		case 's':
+		case "s":
 			seconds += f
 		default:
 			return mlrval.FromError(
 				fmt.Errorf(
-					"dhms2fsec(\"%s\"): unrecognized unit '%c'",
+					"dhms2fsec(\"%s\"): unrecognized unit '%s'",
 					input1.OriginalString(),
-					unitPart,
+					unit,
 				),
 			)
 		}
