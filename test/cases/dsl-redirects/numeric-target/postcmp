@@ -1,0 +1,5 @@
+${CASEDIR}/tee.expect 90001
+${CASEDIR}/print.expect 90002
+${CASEDIR}/dump.expect 90003
+${CASEDIR}/emit.expect 90004
+${CASEDIR}/emitf.expect 90005
