@@ -408,7 +408,7 @@ func (acc *Stats1ModeAccumulator) Emit() *mlrval.Mlrval {
 	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
 		value := pe.Key
 		count := pe.Value
-		if maxValue == "" || count > maxCount {
+		if maxCount == 0 || count > maxCount {
 			maxValue = value
 			maxCount = count
 		}
@@ -448,7 +448,7 @@ func (acc *Stats1AntimodeAccumulator) Emit() *mlrval.Mlrval {
 	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
 		value := pe.Key
 		count := pe.Value
-		if minValue == "" || count < minCount {
+		if minCount == 0 || count < minCount {
 			minValue = value
 			minCount = count
 		}

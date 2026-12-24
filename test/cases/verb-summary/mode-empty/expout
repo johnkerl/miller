@@ -1,0 +1,12 @@
+[
+{
+  "field_name": "id",
+  "null_count": 0,
+  "mode": "1"
+},
+{
+  "field_name": "note",
+  "null_count": 3,
+  "mode": ""
+}
+]
