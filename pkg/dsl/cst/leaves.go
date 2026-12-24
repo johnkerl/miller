@@ -393,24 +393,24 @@ type IntLiteralNode struct {
 // as floats, as is done for data fields. Only hex and octal literals can use
 // all 64 bits for two's-complement negatives.
 func (root *RootNode) BuildIntLiteralNode(literal string) (IEvaluable, error) {
-	if strings.HasPrefix(literal, "0x") || strings.HasPrefix(literal, "0o") {
-		ival, ok := lib.TryIntFromString(literal)
-		if !ok {
-			return nil, fmt.Errorf("mlr: number %s does not fit in 64 bits", literal)
+	// A leading zero is for octal, as in 0377, unless there are digits which
+	// are not octal, as in 08.
+	isDecimal := !strings.HasPrefix(literal, "0") ||
+		(!strings.HasPrefix(literal, "0x") && strings.ContainsAny(literal, "89"))
+
+	if isDecimal {
+		ival, err := strconv.ParseInt(literal, 10, 64)
+		if err != nil {
+			return root.BuildFloatLiteralNode(literal)
 		}
 		return &IntLiteralNode{
 			literal: mlrval.FromPrevalidatedIntString(literal, ival),
 		}, nil
 	}
 
-	// Base 0 means a leading zero is for octal, as in 0377.
-	ival, err := strconv.ParseInt(literal, 0, 64)
-	if err != nil {
-		// Digits after the leading zero which are not octal, as in 08.
-		ival, err = strconv.ParseInt(literal, 10, 64)
-	}
-	if err != nil {
-		return root.BuildFloatLiteralNode(literal)
+	ival, ok := lib.TryIntFromString(literal)
+	if !ok {
+		return nil, fmt.Errorf("mlr: number %s does not fit in 64 bits", literal)
 	}
 	return &IntLiteralNode{
 		literal: mlrval.FromPrevalidatedIntString(literal, ival),
