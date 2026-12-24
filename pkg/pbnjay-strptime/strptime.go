@@ -72,8 +72,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/johnkerl/miller/v6/pkg/lib"
 )
 
 const _ignoreUnsupported = false
@@ -91,7 +89,7 @@ func Parse(value, format string) (time.Time, error) {
 	return strptime_tz(value, format, _ignoreUnsupported, false, nil)
 }
 
-// ParseLocal is like Parse except it consults the $TZ environment variable.
+// ParseLocal is like Parse except it uses time.Local, which lib.SetTZFromEnv sets from $TZ.
 // This is for Miller.
 func ParseLocal(value, format string) (time.Time, error) {
 	return strptime_tz(value, format, _ignoreUnsupported, true, nil)
@@ -636,19 +634,10 @@ func strptime_tz(
 
 	// Now call the Go time library with template and input formatted the way it wants.
 	if useTZ {
-		if location != nil {
-			return time.ParseInLocation(goLibTemplate, goLibInput, location)
+		if location == nil {
+			location = time.Local
 		}
-		tz := os.Getenv("TZ")
-		if tz == "" {
-			return time.Parse(goLibTemplate, goLibInput)
-		} else {
-			location, err := lib.LoadLocation(tz)
-			if err != nil {
-				return time.Time{}, err
-			}
-			return time.ParseInLocation(goLibTemplate, goLibInput, location)
-		}
+		return time.ParseInLocation(goLibTemplate, goLibInput, location)
 	} else {
 		// Parse in UTC so strptime (without _local) is deterministic and matches docs.
 		return time.ParseInLocation(goLibTemplate, goLibInput, time.UTC)
