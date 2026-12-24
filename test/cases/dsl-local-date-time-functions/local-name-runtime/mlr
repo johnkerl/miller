@@ -1,0 +1,6 @@
+end {
+  ENV["TZ"] = "Asia/Tokyo";
+  print sec2localtime(0, 0, "Local");
+  ENV["TZ"] = "America/Sao_Paulo";
+  print sec2localtime(0, 0, "Local");
+}
