@@ -25,7 +25,8 @@ type RecordReaderCSV struct {
 	filename             string
 	rowNumber            int64
 	needHeader           bool
-	header               []string
+	header               []string // record keys, deduped if so configured
+	rawHeader            []string // header line as read; nil if implicit
 	duplicateHeaderNames map[string]bool
 	// headerIsUnique lets records skip the per-field duplicate-key lookup.
 	// The first record with a full set of fields sets it, so that a file with
@@ -138,6 +139,7 @@ func (reader *RecordReaderCSV) processHandle(
 	reader.rowNumber = 0
 	reader.needHeader = !reader.readerOptions.UseImplicitHeader
 	reader.header = nil
+	reader.rawHeader = nil
 	reader.duplicateHeaderNames = nil
 
 	csvReader := csv.NewReader(NewBOMStrippingReader(handle))
@@ -321,12 +323,12 @@ func (reader *RecordReaderCSV) getRecordBatch(
 				continue
 			}
 
-			reader.header = csvRecord
+			reader.rawHeader = csvRecord
 			if dedupeFieldNames {
-				reader.duplicateHeaderNames = getDuplicateFieldNames(reader.header)
+				reader.duplicateHeaderNames = getDuplicateFieldNames(csvRecord)
 			}
 			reader.headerChecked = false
-			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
+			reader.header, context.HeaderFieldNames = headerKeys(csvRecord, dedupeFieldNames)
 			reader.rowNumber++
 			reader.needHeader = false
 			continue
@@ -403,17 +405,15 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			}
 			// Keep unique missing fields absent, as before. Missing duplicate
 			// header fields need an explicit VOID value so the deduped column
-			// remains part of the row schema.
+			// remains part of the row schema. The names come from the raw
+			// header since an absent unique field does not take its name: with
+			// header a,b_2,b,b the data line 1 gives a=1,b=,b_2=.
 			if nh > nd && len(reader.duplicateHeaderNames) > 0 {
-				for i := nd; i < nh; i++ {
-					key := reader.header[i]
-					if !reader.duplicateHeaderNames[key] {
-						continue
-					}
-					if _, err := record.PutReferenceMaybeDedupe(key, mlrval.VOID.Copy(), true); err != nil {
-						if reader.errorTracker.report(err, errorChannel) {
-							return recordsAndContexts, true
-						}
+				nextSuffixes := make(map[string]int)
+				for _, name := range reader.rawHeader[nd:] {
+					if reader.duplicateHeaderNames[name] {
+						key := dedupeFieldName(name, record.Has, nextSuffixes)
+						record.PutReference(key, mlrval.VOID.Copy())
 					}
 				}
 			}

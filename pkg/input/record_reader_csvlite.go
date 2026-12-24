@@ -234,8 +234,7 @@ func getRecordBatchExplicitCSVHeader(
 		fields := reader.fieldSplitter.Split(line)
 
 		if reader.headerStrings == nil {
-			reader.headerStrings = fields
-			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
+			reader.headerStrings, context.HeaderFieldNames = headerKeys(fields, dedupeFieldNames)
 			// Get data lines on subsequent loop iterations
 		} else {
 			if !reader.readerOptions.AllowRaggedCSVInput && len(reader.headerStrings) != len(fields) {
