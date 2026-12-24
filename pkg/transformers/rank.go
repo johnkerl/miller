@@ -48,7 +48,7 @@ func transformerRankUsage(
 	WriteVerbOptions(o, rankOptions)
 	fmt.Fprintln(o, "Example: mlr rank -f x data/rank-example.csv")
 	fmt.Fprintln(o, "Example: mlr rank -f x -g g data/rank-example.csv")
-	fmt.Fprintln(o, "Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv")
+	fmt.Fprintln(o, "Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv")
 }
 
 func transformerRankParseCLI(
