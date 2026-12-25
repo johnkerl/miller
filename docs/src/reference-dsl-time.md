@@ -354,7 +354,7 @@ Available format strings for `strptime`:
 | `%z` |  UTC offset in the form +HHMM or -HHMM. |
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
 
-Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate calendar dates; combined with `%G`/`%g` and `%V` (and no month/day/day-of-year specifier), they resolve an ISO 8601 week date.
+Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate calendar dates; combined with `%G`/`%g` and `%V`, they resolve an ISO 8601 week date. It is an error to use `%G`, `%g`, or `%V` without the rest of the week date, unless the format also has a complete calendar date (`%Y`/`%y` with month and day, or with `%j`), which then determines the result.
 
 Examples:
 

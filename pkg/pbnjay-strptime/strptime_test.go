@@ -578,7 +578,7 @@ func TestISOWeekDates(t *testing.T) {
 		{"69-01-1", "%g-%V-%u", "1968-12-30 00:00:00 +0000"},
 		{"68-01-1", "%g-%V-%u", "2068-01-02 00:00:00 +0000"},
 		{"2024-03-04 53", "%F %V", "2024-03-04 00:00:00 +0000"},
-		{"2024-10", "%G-%V", "0000-01-01 00:00:00 +0000"},
+		{"2024-W10-3 March", "%G-W%V-%u %B", "2024-03-06 00:00:00 +0000"},
 	} {
 		got, err := Parse(c[0], c[1])
 		require.NoError(t, err, c[0])
@@ -589,10 +589,16 @@ func TestISOWeekDates(t *testing.T) {
 	gotNY, err := ParseLocation("2024-27-4 12:00:00", "%G-%V-%u %H:%M:%S", ny)
 	require.NoError(t, err)
 	assert.Equal(t, time.Date(2024, 7, 4, 12, 0, 0, 0, ny), gotNY)
+	gotNY, err = ParseLocation("2024-27-4 12:00:00 EDT", "%G-%V-%u %H:%M:%S %Z", ny)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 7, 4, 12, 0, 0, 0, ny), gotNY)
 	for _, c := range [][2]string{
 		{"2024-00-1", "%G-%V-%u"}, {"2024-54-1", "%G-%V-%u"}, {"2021-53-1", "%G-%V-%u"},
 		{"2024-53-1", "%G-%V-%u"}, {"2024-010-1", "%G-%V-%u"}, {"2024- 1-1", "%G-%V-%u"},
 		{"24-10-1", "%G-%V-%u"}, {"2024-xx-1", "%G-%V-%u"}, {"xx-10-1", "%g-%V-%u"}, {"2024-01-01 54", "%F %V"},
+		// Incomplete week dates, with or without some calendar fields.
+		{"2024-W10", "%G-W%V"}, {"2024", "%G"}, {"24", "%g"}, {"10", "%V"}, {"2024 3", "%G %u"}, {"10 3", "%V %u"},
+		{"2024-W10-3", "%Y-W%V-%u"}, {"2024-03-06", "%G-%m-%d"}, {"2024-066", "%G-%j"}, {"2024-03 10", "%Y-%m %V"},
 	} {
 		_, err := Parse(c[0], c[1])
 		assert.ErrorIs(t, err, ErrFormatMismatch, "%s / %s", c[1], c[0])

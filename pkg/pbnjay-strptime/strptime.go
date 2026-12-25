@@ -161,7 +161,7 @@ func strptime_tz(
 	// inputIdx: index into strptimeInput (the date string). Format is walked via partsIndex.
 	inputIdx := 0
 	firstComponent := true // no leading space before first component (avoids Go parse quirks)
-	var hasCalendarDate, hasWeekday, hasISOYear, hasISOWeek bool
+	var hasYear, hasMonth, hasDay, hasYearDay, hasWeekday, hasISOYear, hasISOWeek bool
 	var weekday time.Weekday
 	var isoYear, isoWeek int
 
@@ -496,9 +496,16 @@ func strptime_tz(
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
 			} else {
 				comp := strptimeInput[inputIdx : inputIdx+sil]
-				if strings.ContainsRune("mbBhdej", rune(formatCode)) {
-					hasCalendarDate = true
-				} else if formatCode == 'a' || formatCode == 'A' {
+				switch formatCode {
+				case 'Y', 'y':
+					hasYear = true
+				case 'm', 'b', 'B', 'h':
+					hasMonth = true
+				case 'd', 'e':
+					hasDay = true
+				case 'j':
+					hasYearDay = true
+				case 'a', 'A':
 					weekday, hasWeekday = parseWeekdayName(comp, formatCode == 'A')
 				}
 				if formatCode == 'k' || formatCode == 'l' {
@@ -531,15 +538,13 @@ func strptime_tz(
 		return time.Time{}, ErrFormatMismatch
 	}
 
-	if _debug {
-		fmt.Printf("goLibInput        \"%s\"\n", goLibInput)
-		fmt.Printf("goLibTemplate     \"%s\"\n", goLibTemplate)
-	}
-
-	// Now call the Go time library with template and input formatted the way it wants.
-	finish := func(t time.Time, err error) (time.Time, error) {
-		if err != nil || !hasISOYear || !hasISOWeek || !hasWeekday || hasCalendarDate {
-			return t, err
+	// Go's time layouts have no ISO week fields. Resolve them to a calendar date for time.Parse,
+	// unless the format already has a complete one. Anything less is an error, since the ISO
+	// fields would otherwise be dropped.
+	hasCalendarDate := hasYear && (hasYearDay || (hasMonth && hasDay))
+	if (hasISOYear || hasISOWeek) && !hasCalendarDate {
+		if !hasISOYear || !hasISOWeek || !hasWeekday {
+			return time.Time{}, ErrFormatMismatch
 		}
 		jan4 := time.Date(isoYear, time.January, 4, 0, 0, 0, 0, time.UTC)
 		week1Mon := jan4.AddDate(0, 0, -((int(jan4.Weekday()) + 6) % 7))
@@ -547,25 +552,33 @@ func strptime_tz(
 		if y, w := date.ISOWeek(); y != isoYear || w != isoWeek {
 			return time.Time{}, ErrFormatMismatch
 		}
-		return time.Date(date.Year(), date.Month(), date.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location()), nil
+		goLibTemplate += " 2006-01-02"
+		goLibInput += date.Format(" 2006-01-02")
 	}
+
+	if _debug {
+		fmt.Printf("goLibInput        \"%s\"\n", goLibInput)
+		fmt.Printf("goLibTemplate     \"%s\"\n", goLibTemplate)
+	}
+
+	// Now call the Go time library with template and input formatted the way it wants.
 	if useTZ {
 		if location != nil {
-			return finish(time.ParseInLocation(goLibTemplate, goLibInput, location))
+			return time.ParseInLocation(goLibTemplate, goLibInput, location)
 		}
 		tz := os.Getenv("TZ")
 		if tz == "" {
-			return finish(time.Parse(goLibTemplate, goLibInput))
+			return time.Parse(goLibTemplate, goLibInput)
 		} else {
 			location, err := time.LoadLocation(tz)
 			if err != nil {
 				return time.Time{}, err
 			}
-			return finish(time.ParseInLocation(goLibTemplate, goLibInput, location))
+			return time.ParseInLocation(goLibTemplate, goLibInput, location)
 		}
 	} else {
 		// Parse in UTC so strptime (without _local) is deterministic and matches docs.
-		return finish(time.ParseInLocation(goLibTemplate, goLibInput, time.UTC))
+		return time.ParseInLocation(goLibTemplate, goLibInput, time.UTC)
 	}
 }
 
@@ -577,9 +590,10 @@ func isWhitespaceDirective(code int) bool {
 
 func parseISOField(code int, s, literal string) (int, int, bool) {
 	minLen, maxLen := 4, 4
-	if code == 'g' {
+	switch code {
+	case 'g':
 		minLen, maxLen = 2, 2
-	} else if code == 'V' {
+	case 'V':
 		minLen, maxLen = 1, 2
 	}
 	for n := min(maxLen, len(s)); n >= minLen; n-- {
