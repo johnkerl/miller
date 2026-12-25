@@ -334,7 +334,9 @@ func (tr *TransformerSplit) Transform(
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
-	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	// As with tee: 'mlr split -n 1000 -v then head' should still write all the
+	// records to the split files.
+	AbsorbDownstreamDone(inputDownstreamDoneChannel)
 	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel,
 		outputDownstreamDoneChannel)
 }

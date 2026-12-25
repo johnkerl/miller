@@ -1,0 +1,1 @@
+mlr seqgen --start 1 --stop 100000 then put '@sum += $i; end { print @sum }' then head -n 1

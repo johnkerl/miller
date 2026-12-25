@@ -407,6 +407,7 @@ type TransformerPut struct {
 	invertFilter         bool
 	suppressOutputRecord bool
 	executedBeginBlocks  bool
+	needsAllRecords      bool // don't let 'then head' stop the input early
 }
 
 func NewTransformerPut(
@@ -523,6 +524,7 @@ func NewTransformerPut(
 		invertFilter:         invertFilter,
 		suppressOutputRecord: suppressOutputRecord,
 		executedBeginBlocks:  false,
+		needsAllRecords:      cstRootNode.HasEndBlocksOrRedirects(),
 	}, nil
 }
 
@@ -532,7 +534,14 @@ func (tr *TransformerPut) Transform(
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
-	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	// As with tee: 'mlr put 'tee > $a.".csv", $*' then head' should still write
+	// all the records to the files, and end blocks should see totals over all
+	// the records.
+	if tr.needsAllRecords {
+		AbsorbDownstreamDone(inputDownstreamDoneChannel)
+	} else {
+		HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	}
 	tr.runtimeState.OutputRecordsAndContexts = outputRecordsAndContexts
 
 	inrec := inrecAndContext.Record
