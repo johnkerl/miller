@@ -1,0 +1,1 @@
+mlr --json clean-whitespace test/input/clean-whitespace.json

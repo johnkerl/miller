@@ -1,0 +1,1 @@
+mlr --json put -q 'print typeof(clean_whitespace($s)); print typeof(clean_whitespace($n)); print typeof(clean_whitespace($m)); print typeof(clean_whitespace($a)); print typeof(clean_whitespace($nosuch))' test/input/clean-whitespace.json
