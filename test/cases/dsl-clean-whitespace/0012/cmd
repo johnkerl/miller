@@ -1,0 +1,1 @@
+mlr --ijson --ocsv clean-whitespace test/input/clean-whitespace.json
