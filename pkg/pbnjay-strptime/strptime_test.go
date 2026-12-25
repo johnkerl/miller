@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lestrrat-go/strftime"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -553,5 +555,52 @@ func TestOptionalFractionBeforeNumericZone(t *testing.T) {
 	for _, input := range []string{"00", "00+", "00+001", "00123+0001"} {
 		_, err := Parse(input, "%S.%f%z")
 		assert.Error(t, err, input)
+	}
+}
+
+func TestISOWeekDates(t *testing.T) {
+	for _, fm := range []string{"%G-%V-%u", "%g-%V-%w"} {
+		require.NoError(t, Check(fm))
+		f, err := strftime.New(fm)
+		require.NoError(t, err)
+		for d := time.Date(2017, 1, 1, 0, 0, 0, 0, time.UTC); d.Year() <= 2028; d = d.AddDate(0, 0, 1) {
+			got, err := Parse(f.FormatString(d), fm)
+			require.NoError(t, err, "%s %s", fm, d.Format(time.DateOnly))
+			require.Equal(t, d, got)
+		}
+	}
+	for _, c := range [][3]string{
+		{"2020-53-5 14:30:05 -0500", "%G-%V-%u %H:%M:%S %z", "2021-01-01 14:30:05 -0500"},
+		{"2025-W01-Mon", "%G-W%V-%a", "2024-12-30 00:00:00 +0000"},
+		{"Wednesday 2020-01", "%A %G-%V", "2020-01-01 00:00:00 +0000"},
+		{"2024101", "%G%V%u", "2024-03-04 00:00:00 +0000"},
+		{"2024-1\t1", "%G-%V%t%u", "2024-01-01 00:00:00 +0000"},
+		{"69-01-1", "%g-%V-%u", "1968-12-30 00:00:00 +0000"},
+		{"68-01-1", "%g-%V-%u", "2068-01-02 00:00:00 +0000"},
+		{"2024-03-04 53", "%F %V", "2024-03-04 00:00:00 +0000"},
+		{"2024-W10-3 March", "%G-W%V-%u %B", "2024-03-06 00:00:00 +0000"},
+	} {
+		got, err := Parse(c[0], c[1])
+		require.NoError(t, err, c[0])
+		assert.Equal(t, c[2], got.Format("2006-01-02 15:04:05 -0700"), c[0])
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	gotNY, err := ParseLocation("2024-27-4 12:00:00", "%G-%V-%u %H:%M:%S", ny)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 7, 4, 12, 0, 0, 0, ny), gotNY)
+	gotNY, err = ParseLocation("2024-27-4 12:00:00 EDT", "%G-%V-%u %H:%M:%S %Z", ny)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 7, 4, 12, 0, 0, 0, ny), gotNY)
+	for _, c := range [][2]string{
+		{"2024-00-1", "%G-%V-%u"}, {"2024-54-1", "%G-%V-%u"}, {"2021-53-1", "%G-%V-%u"},
+		{"2024-53-1", "%G-%V-%u"}, {"2024-010-1", "%G-%V-%u"}, {"2024- 1-1", "%G-%V-%u"},
+		{"24-10-1", "%G-%V-%u"}, {"2024-xx-1", "%G-%V-%u"}, {"xx-10-1", "%g-%V-%u"}, {"2024-01-01 54", "%F %V"},
+		// Incomplete week dates, with or without some calendar fields.
+		{"2024-W10", "%G-W%V"}, {"2024", "%G"}, {"24", "%g"}, {"10", "%V"}, {"2024 3", "%G %u"}, {"10 3", "%V %u"},
+		{"2024-W10-3", "%Y-W%V-%u"}, {"2024-03-06", "%G-%m-%d"}, {"2024-066", "%G-%j"}, {"2024-03 10", "%Y-%m %V"},
+	} {
+		_, err := Parse(c[0], c[1])
+		assert.ErrorIs(t, err, ErrFormatMismatch, "%s / %s", c[1], c[0])
 	}
 }

@@ -161,6 +161,9 @@ func strptime_tz(
 	// inputIdx: index into strptimeInput (the date string). Format is walked via partsIndex.
 	inputIdx := 0
 	firstComponent := true // no leading space before first component (avoids Go parse quirks)
+	var hasYear, hasMonth, hasDay, hasYearDay, hasWeekday, hasISOYear, hasISOWeek bool
+	var weekday time.Weekday
+	var isoYear, isoWeek int
 
 	partsBetweenPercentSigns := strings.Split(strptimeFormat, "%")
 	nparts := len(partsBetweenPercentSigns)
@@ -240,6 +243,26 @@ func strptime_tz(
 			inputIdx += spaceEnd + len(literal)
 			// Keep adjacent fields separate even when this directive matched nothing.
 			if !firstComponent {
+				goLibInput += " "
+				goLibTemplate += " "
+			}
+			partsIndex++
+			continue
+		}
+
+		if formatCode == 'G' || formatCode == 'g' || formatCode == 'V' {
+			literal := partBetweenPercentSigns[1:]
+			n, val, ok := parseISOField(formatCode, strptimeInput[inputIdx:], literal)
+			if !ok {
+				return time.Time{}, ErrFormatMismatch
+			}
+			if formatCode == 'V' {
+				hasISOWeek, isoWeek = true, val
+			} else {
+				hasISOYear, isoYear = true, val
+			}
+			inputIdx += n + len(literal)
+			if !firstComponent && !strings.HasSuffix(goLibTemplate, " ") {
 				goLibInput += " "
 				goLibTemplate += " "
 			}
@@ -465,6 +488,7 @@ func strptime_tz(
 					return time.Time{}, ErrFormatMismatch
 				}
 				day := time.Weekday((digit - '0') % 7)
+				hasWeekday, weekday = true, day
 				goLibTemplate += templateComponent + sep
 				goLibInput += day.String()[:3] + sep
 			} else if formatCode == 'p' {
@@ -472,6 +496,18 @@ func strptime_tz(
 				goLibInput += strings.ToUpper(strptimeInput[inputIdx:inputIdx+sil]) + sep
 			} else {
 				comp := strptimeInput[inputIdx : inputIdx+sil]
+				switch formatCode {
+				case 'Y', 'y':
+					hasYear = true
+				case 'm', 'b', 'B', 'h':
+					hasMonth = true
+				case 'd', 'e':
+					hasDay = true
+				case 'j':
+					hasYearDay = true
+				case 'a', 'A':
+					weekday, hasWeekday = parseWeekdayName(comp, formatCode == 'A')
+				}
 				if formatCode == 'k' || formatCode == 'l' {
 					// Go's hour layouts accept digits but have no space-padding form.
 					comp = strings.TrimPrefix(comp, " ")
@@ -500,6 +536,24 @@ func strptime_tz(
 			fmt.Printf("Extra text on end of strptimeInput\n")
 		}
 		return time.Time{}, ErrFormatMismatch
+	}
+
+	// Go's time layouts have no ISO week fields. Resolve them to a calendar date for time.Parse,
+	// unless the format already has a complete one. Anything less is an error, since the ISO
+	// fields would otherwise be dropped.
+	hasCalendarDate := hasYear && (hasYearDay || (hasMonth && hasDay))
+	if (hasISOYear || hasISOWeek) && !hasCalendarDate {
+		if !hasISOYear || !hasISOWeek || !hasWeekday {
+			return time.Time{}, ErrFormatMismatch
+		}
+		jan4 := time.Date(isoYear, time.January, 4, 0, 0, 0, 0, time.UTC)
+		week1Mon := jan4.AddDate(0, 0, -((int(jan4.Weekday()) + 6) % 7))
+		date := week1Mon.AddDate(0, 0, (isoWeek-1)*7+(int(weekday)+6)%7)
+		if y, w := date.ISOWeek(); y != isoYear || w != isoWeek {
+			return time.Time{}, ErrFormatMismatch
+		}
+		goLibTemplate += " 2006-01-02"
+		goLibInput += date.Format(" 2006-01-02")
 	}
 
 	if _debug {
@@ -532,6 +586,50 @@ const strptimeWhitespace = " \t\n\v\f\r"
 
 func isWhitespaceDirective(code int) bool {
 	return code == 'n' || code == 't'
+}
+
+func parseISOField(code int, s, literal string) (int, int, bool) {
+	minLen, maxLen := 4, 4
+	switch code {
+	case 'g':
+		minLen, maxLen = 2, 2
+	case 'V':
+		minLen, maxLen = 1, 2
+	}
+	for n := min(maxLen, len(s)); n >= minLen; n-- {
+		if !strings.HasPrefix(s[n:], literal) {
+			continue
+		}
+		val := 0
+		for i := range n {
+			if s[i] < '0' || s[i] > '9' {
+				val = -1
+				break
+			}
+			val = val*10 + int(s[i]-'0')
+		}
+		if val >= 0 {
+			if code == 'V' {
+				return n, val, val >= 1 && val <= 53
+			}
+			if code == 'g' && val < 69 {
+				val += 2000
+			} else if code == 'g' {
+				val += 1900
+			}
+			return n, val, true
+		}
+	}
+	return 0, 0, false
+}
+
+func parseWeekdayName(s string, full bool) (time.Weekday, bool) {
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if (full && strings.EqualFold(s, d.String())) || (!full && strings.EqualFold(s, d.String()[:3])) {
+			return d, true
+		}
+	}
+	return 0, false
 }
 
 // fullNameLen returns the length of the matching English weekday or month name, or -1.
@@ -652,6 +750,8 @@ var (
 		'd': "02",
 		'e': "_2",
 		'f': "999999",
+		'g': "",
+		'G': "",
 		'H': "15",
 		'I': "03",
 		'k': "15",
@@ -662,6 +762,7 @@ var (
 		'p': "PM",
 		'S': "05",
 		'u': "Mon",
+		'V': "",
 		'w': "Mon",
 		'y': "06",
 		'Y': "2006",
