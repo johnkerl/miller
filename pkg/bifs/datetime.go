@@ -61,9 +61,9 @@ func BIF_sec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_nsec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
-	intValue, errValue := input1.GetIntValueOrError("nsec2gmt")
-	if errValue != nil {
-		return errValue
+	intValue, ok := input1.GetIntValue()
+	if !ok {
+		return input1
 	}
 	numDecimalPlaces := 0
 	return mlrval.FromString(lib.Nsec2GMT(intValue, numDecimalPlaces))
