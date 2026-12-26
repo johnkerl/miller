@@ -153,6 +153,8 @@ func (reader *RecordReaderPprintFixedSplit) processHandle(
 	context.UpdateForStartOfFile(filename)
 	reader.inputLineNumber = 0
 	reader.headerStrings = nil
+	// Column positions can come from the header line, so each file has its own
+	reader.fieldSplitter = nil
 
 	recordsPerBatch := reader.recordsPerBatch
 	lineReader := NewLineReader(NewBOMStrippingReader(handle), reader.readerOptions.IRS)
