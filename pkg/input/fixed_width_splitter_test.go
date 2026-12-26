@@ -265,3 +265,13 @@ func TestWidthSplitter(t *testing.T) {
 		})
 	}
 }
+
+func TestUnknownFixedWidthSpec(t *testing.T) {
+	for _, spec := range []string{"", "left", "right", "widths", "left-aligned"} {
+		t.Run(spec, func(t *testing.T) {
+			splitter, err := NewFixedWidthSplitter(spec, "Name   Thing")
+			assert.Nil(t, splitter)
+			assert.EqualError(t, err, "unknown spec: "+spec)
+		})
+	}
+}
