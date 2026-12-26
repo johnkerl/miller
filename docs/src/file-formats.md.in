@@ -215,6 +215,20 @@ won't reject your input data for lack of outermost `[...]`, nor will it reject y
 of newlines. The difference is on _output_: using `--ojson`, you get outermost `[...]` and pretty-printed
 records; using `--ojsonl`, you get no outermost `[...]`, and one line per record.
 
+### When no records match
+
+If a filter removes every record, `--ojsonl` writes nothing. With `--ojson`, the result
+depends on the input. An input JSON array gives an empty array (`[]`). CSV, TSV, and
+a sequence of JSON objects without outer brackets give no output. A CSV or TSV file
+with only a header also produces no output.
+
+If the next command in a pipeline always needs a JSON array, pipe `--ojsonl` output
+to `jq -s .`. This collects the matching records in memory and returns `[]` if none match.
+
+```sh
+mlr --icsv --ojsonl filter '$quantity > 100' example.csv | jq -s .
+```
+
 ## YAML
 
 Miller supports YAML as an I/O format in the same spirit as JSON: input can be a single YAML document
