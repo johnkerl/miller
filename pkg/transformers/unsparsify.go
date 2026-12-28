@@ -149,7 +149,7 @@ func NewTransformerUnsparsify(
 	}
 
 	tr := &TransformerUnsparsify{
-		fillerMlrval:       mlrval.FromString(fillerString),
+		fillerMlrval:       mlrval.FromInferredType(fillerString),
 		recordsAndContexts: []*types.RecordAndContext{},
 		fieldNamesSeen:     fieldNamesSeen,
 		fromHeader:         fromHeader,

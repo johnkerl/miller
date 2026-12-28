@@ -1,0 +1,1 @@
+mlr --ojson template -f a,b --fill-with 0 then put '$c = $a + $b' ${CASEDIR}/input
