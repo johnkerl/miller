@@ -6,6 +6,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	csv "github.com/johnkerl/miller/v6/pkg/go-csv"
 
@@ -18,9 +19,10 @@ import (
 type RecordReaderCSV struct {
 	readerOptions       *cli.TReaderOptions
 	recordsPerBatch     int64 // distinct from readerOptions.RecordsPerBatch for join/repl
-	ifs0                byte  // Go's CSV library only lets its 'Comma' be a single character
-	csvLazyQuotes       bool  // Maps directly to Go's CSV library's LazyQuotes
-	csvTrimLeadingSpace bool  // Maps directly to Go's CSV library's TrimLeadingSpace
+	ifs                 rune
+	comment             rune
+	csvLazyQuotes       bool // Maps directly to Go's CSV library's LazyQuotes
+	csvTrimLeadingSpace bool // Maps directly to Go's CSV library's TrimLeadingSpace
 
 	filename             string
 	rowNumber            int64
@@ -42,17 +44,21 @@ func NewRecordReaderCSV(
 	if readerOptions.IRS != "\n" && readerOptions.IRS != "\r\n" {
 		return nil, fmt.Errorf("for CSV, IRS cannot be altered; LF vs CR/LF is autodetected")
 	}
-	if len(readerOptions.IFS) != 1 {
+	ifs, size := utf8.DecodeRuneInString(readerOptions.IFS)
+	if ifs == utf8.RuneError || size != len(readerOptions.IFS) {
 		return nil, fmt.Errorf("for CSV, IFS can only be a single character")
 	}
+	var comment rune
 	if readerOptions.CommentHandling != cli.CommentsAreData {
-		if len(readerOptions.CommentString) != 1 {
+		comment, size = utf8.DecodeRuneInString(readerOptions.CommentString)
+		if comment == utf8.RuneError || size != len(readerOptions.CommentString) {
 			return nil, fmt.Errorf("for CSV, the comment prefix must be a single character")
 		}
 	}
 	return &RecordReaderCSV{
 		readerOptions:       readerOptions,
-		ifs0:                readerOptions.IFS[0],
+		ifs:                 ifs,
+		comment:             comment,
 		recordsPerBatch:     recordsPerBatch,
 		csvLazyQuotes:       readerOptions.CSVLazyQuotes,
 		csvTrimLeadingSpace: readerOptions.CSVTrimLeadingSpace,
@@ -141,16 +147,10 @@ func (reader *RecordReaderCSV) processHandle(
 	reader.duplicateHeaderNames = nil
 
 	csvReader := csv.NewReader(NewBOMStrippingReader(handle))
-	csvReader.Comma = rune(reader.ifs0)
+	csvReader.Comma = reader.ifs
+	csvReader.Comment = reader.comment
 	csvReader.LazyQuotes = reader.csvLazyQuotes
 	csvReader.TrimLeadingSpace = reader.csvTrimLeadingSpace
-
-	if reader.readerOptions.CommentHandling != cli.CommentsAreData {
-		if len(reader.readerOptions.CommentString) == 1 {
-			// Use our modified fork of the go-csv package
-			csvReader.Comment = rune(reader.readerOptions.CommentString[0])
-		}
-	}
 
 	csvRecordsChannel := make(chan csvRecordBatch, readAheadBatches)
 	scannerStop := make(chan struct{})
