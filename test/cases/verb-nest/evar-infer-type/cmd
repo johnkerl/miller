@@ -1,0 +1,1 @@
+mlr --icsv --ojson nest --evar ';' -f x then put '$z = $x + 1' ${CASEDIR}/input

@@ -1,0 +1,1 @@
+mlr --icsv --ojson nest --explode --pairs --across-fields --nested-fs ';' --nested-ps ':' -f x ${CASEDIR}/input
