@@ -365,3 +365,110 @@ func TestMlrrcWithoutTrailingNewline(t *testing.T) {
 		}
 	})
 }
+
+func TestMlrrcFormatOverriddenByCLIFlag(t *testing.T) {
+	cases := []struct {
+		name               string
+		mlrrc              string
+		cliArgs            []string
+		wantInFmt          string
+		wantOutFmt         string
+		wantIFS            string
+		wantIRS            string
+		wantAllowRepeatIFS bool
+		wantOFS            string
+		wantORS            string
+	}{
+		{
+			name:               "mlrrc pprint overridden by --csv",
+			mlrrc:              "pprint\n",
+			cliArgs:            []string{"mlr", "--csv", "cat"},
+			wantInFmt:          "csv",
+			wantOutFmt:         "csv",
+			wantIFS:            ",",
+			wantIRS:            "\n",
+			wantAllowRepeatIFS: false,
+			wantOFS:            ",",
+			wantORS:            "\n",
+		},
+		{
+			name:               "mlrrc asv overridden by --csv",
+			mlrrc:              "asv\n",
+			cliArgs:            []string{"mlr", "--csv", "cat"},
+			wantInFmt:          "csv",
+			wantOutFmt:         "csv",
+			wantIFS:            ",",
+			wantIRS:            "\n",
+			wantAllowRepeatIFS: false,
+			wantOFS:            ",",
+			wantORS:            "\n",
+		},
+		{
+			name:               "mlrrc tsvlite overridden by --icsv keeps tsvlite output",
+			mlrrc:              "tsvlite\n",
+			cliArgs:            []string{"mlr", "--icsv", "cat"},
+			wantInFmt:          "csv",
+			wantOutFmt:         "csvlite",
+			wantIFS:            ",",
+			wantIRS:            "\n",
+			wantAllowRepeatIFS: false,
+			wantOFS:            "\t",
+			wantORS:            "\n",
+		},
+		{
+			name:               "mlrrc pprint and custom ifs overridden by --csv",
+			mlrrc:              "pprint\nifs ;\n",
+			cliArgs:            []string{"mlr", "--csv", "cat"},
+			wantInFmt:          "csv",
+			wantOutFmt:         "csv",
+			wantIFS:            ",",
+			wantIRS:            "\n",
+			wantAllowRepeatIFS: false,
+			wantOFS:            ",",
+			wantORS:            "\n",
+		},
+		{
+			name:               "mlrrc ifs only without format is preserved by first CLI --csv",
+			mlrrc:              "ifs ;\n",
+			cliArgs:            []string{"mlr", "--csv", "cat"},
+			wantInFmt:          "csv",
+			wantOutFmt:         "csv",
+			wantIFS:            ";",
+			wantIRS:            "\n",
+			wantAllowRepeatIFS: false,
+			wantOFS:            ",",
+			wantORS:            "\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTempMlrrc(t, tc.mlrrc)
+			opts, _, err := ParseCommandLine(tc.cliArgs)
+			if err != nil {
+				t.Fatalf("ParseCommandLine(%v) failed: %v", tc.cliArgs, err)
+			}
+			if opts.ReaderOptions.InputFileFormat != tc.wantInFmt {
+				t.Errorf("InputFileFormat = %q, want %q", opts.ReaderOptions.InputFileFormat, tc.wantInFmt)
+			}
+			if opts.WriterOptions.OutputFileFormat != tc.wantOutFmt {
+				t.Errorf("OutputFileFormat = %q, want %q", opts.WriterOptions.OutputFileFormat, tc.wantOutFmt)
+			}
+			if opts.ReaderOptions.IFS != tc.wantIFS {
+				t.Errorf("IFS = %q, want %q", opts.ReaderOptions.IFS, tc.wantIFS)
+			}
+			if opts.ReaderOptions.IRS != tc.wantIRS {
+				t.Errorf("IRS = %q, want %q", opts.ReaderOptions.IRS, tc.wantIRS)
+			}
+			if opts.ReaderOptions.AllowRepeatIFS != tc.wantAllowRepeatIFS {
+				t.Errorf("AllowRepeatIFS = %v, want %v", opts.ReaderOptions.AllowRepeatIFS, tc.wantAllowRepeatIFS)
+			}
+			if opts.WriterOptions.OFS != tc.wantOFS {
+				t.Errorf("OFS = %q, want %q", opts.WriterOptions.OFS, tc.wantOFS)
+			}
+			if opts.WriterOptions.ORS != tc.wantORS {
+				t.Errorf("ORS = %q, want %q", opts.WriterOptions.ORS, tc.wantORS)
+			}
+		})
+	}
+}
