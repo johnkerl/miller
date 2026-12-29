@@ -48,7 +48,7 @@ GENMD-RUN-COMMAND
 echo 'x=,y=3' | mlr put '$a=log($x);$b=log($y)'
 GENMD-EOF
 
-with the exception that the `min` and `max` functions are special: if one argument is non-null, it wins:
+with the exception that the `min` and `max` functions are special: empty sorts after numbers, so `min` returns the number and `max` returns empty:
 
 GENMD-RUN-COMMAND
 echo 'x=,y=3' | mlr put '$a=min($x,$y);$b=max($x,$y)'
