@@ -1,0 +1,2 @@
+${CASEDIR}/split-1.csv.expect ${CASEDIR}/split-1.csv
+${CASEDIR}/split-2.csv.expect ${CASEDIR}/split-2.csv
