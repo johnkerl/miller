@@ -339,6 +339,7 @@ Available format strings for `strptime`:
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%1S`, ..., `%9S` |  Second with exactly 1 through 9 fractional digits, respectively. |
 | `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
 | `%u` |  Numeric weekday, Monday (1) through Sunday (7). |

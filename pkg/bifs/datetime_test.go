@@ -24,6 +24,7 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%Y-%m-%d %H:%M:%S",
 		"%F %k:%M:%S",
 		"%F %l:%M:%S %p",
+		"%F %H:%M:%3S",
 	}
 
 	epochSecondsValues := []int64{
@@ -205,6 +206,11 @@ func TestBIF_strfntime_fractional_seconds(t *testing.T) {
 	for _, c := range cases {
 		output := BIF_strfntime(nanos, mlrval.FromString(c.format))
 		assert.Equal(t, c.want, output.String(), "strfntime(%v, %q)", nanos, c.format)
+
+		format := mlrval.FromString("%F %H:%M:" + c.format)
+		formatted := BIF_strfntime(nanos, format)
+		parsed := BIF_strpntime(formatted, format)
+		assert.Equal(t, formatted.String(), BIF_strfntime(parsed, format).String(), "round trip for %s", c.format)
 	}
 }
 
