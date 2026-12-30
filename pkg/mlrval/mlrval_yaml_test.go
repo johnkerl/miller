@@ -165,7 +165,7 @@ func TestYAMLKeyStringNonStringKeys(t *testing.T) {
 		1:     "one",
 		"two": 2,
 	}
-	mv, err := mlrvalFromYAMLMap(m)
+	mv, err := mlrvalFromYAMLNative(m)
 	assert.NoError(t, err)
 	assert.True(t, mv.IsMap())
 	rec := mv.GetMap()
@@ -281,4 +281,19 @@ func TestMlrvalDecodeFromYAMLDuplicateKeyIsError(t *testing.T) {
 	decoder := yaml.NewDecoder(bytes.NewBufferString("a: 1\na: 2\n"))
 	_, _, err := MlrvalDecodeFromYAML(decoder)
 	assert.Error(t, err)
+}
+
+func TestMlrvalDecodeFromYAMLStringifiedKeyCollision(t *testing.T) {
+	tests := []struct{ name, input string }{
+		{"top-level mapping", "0x2a: integer key\n\"42\": string key\n"},
+		{"nested mapping", "config: {0x2a: null, \"42\": string key}\n"},
+		{"merged mapping", "base: &base {0x2a: integer key}\nconfig: {<<: *base, \"42\": string key, 9: other}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			decoder := yaml.NewDecoder(strings.NewReader(tt.input))
+			_, _, err := MlrvalDecodeFromYAML(decoder)
+			assert.EqualError(t, err, `distinct YAML mapping keys convert to the same Miller field name "42"`)
+		})
+	}
 }

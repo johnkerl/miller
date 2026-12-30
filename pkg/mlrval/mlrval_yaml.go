@@ -52,7 +52,7 @@ func mlrvalFromYAMLNative(v interface{}) (*Mlrval, error) {
 	}
 	switch val := v.(type) {
 	case map[interface{}]interface{}:
-		return mlrvalFromYAMLMap(val)
+		return mlrvalFromYAMLMap(val, nil)
 	case map[string]interface{}:
 		return mlrvalFromYAMLStringMap(val)
 	case []interface{}:
@@ -93,11 +93,7 @@ func mlrvalFromYAMLNativeOrdered(v interface{}, node *yaml.Node) (*Mlrval, error
 		}
 	case map[interface{}]interface{}:
 		if node.Kind == yaml.MappingNode {
-			lookup := make(map[string]interface{}, len(val))
-			for k, kv := range val {
-				lookup[yamlKeyString(k)] = kv
-			}
-			return mlrvalFromYAMLMapOrdered(lookup, node)
+			return mlrvalFromYAMLMap(val, node)
 		}
 	case []interface{}:
 		if node.Kind == yaml.SequenceNode && len(node.Content) == len(val) {
@@ -235,28 +231,19 @@ func resolveYAMLNode(node *yaml.Node) *yaml.Node {
 	return nil
 }
 
-func mlrvalFromYAMLMap(m map[interface{}]interface{}) (*Mlrval, error) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, yamlKeyString(k))
-	}
-	sort.Strings(keys)
-	out := FromEmptyMap()
-	for _, keyStr := range keys {
-		var v interface{}
-		for k, val := range m {
-			if yamlKeyString(k) == keyStr {
-				v = val
-				break
-			}
+func mlrvalFromYAMLMap(m map[interface{}]interface{}, node *yaml.Node) (*Mlrval, error) {
+	lookup := make(map[string]interface{}, len(m))
+	for k, v := range m {
+		key := yamlKeyString(k)
+		if _, exists := lookup[key]; exists {
+			return nil, fmt.Errorf("distinct YAML mapping keys convert to the same Miller field name %q", key)
 		}
-		valMv, err := mlrvalFromYAMLNative(v)
-		if err != nil {
-			return nil, err
-		}
-		out.MapPut(FromString(keyStr), valMv)
+		lookup[key] = v
 	}
-	return out, nil
+	if node != nil {
+		return mlrvalFromYAMLMapOrdered(lookup, node)
+	}
+	return mlrvalFromYAMLStringMap(lookup)
 }
 
 func mlrvalFromYAMLStringMap(m map[string]interface{}) (*Mlrval, error) {
