@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -84,14 +85,7 @@ func Nsec2LocationTime(epochNanoseconds int64, numDecimalPlaces int, location *t
 // false, use UTC.  Else if location is nil, use $TZ environment variable. Else
 // use the specified location.
 func secToFormattedTime(epochSeconds float64, numDecimalPlaces int, doLocal bool, location *time.Location) string {
-	intPart := int64(epochSeconds)
-	fractionalPart := epochSeconds - float64(intPart)
-	if fractionalPart < 0 {
-		intPart -= 1
-		fractionalPart += 1.0
-	}
-
-	t := time.Unix(intPart, int64(fractionalPart*1e9))
+	t := time.Unix(splitEpochSeconds(epochSeconds))
 	return goTimeToFormattedTime(t, numDecimalPlaces, doLocal, location)
 }
 
@@ -165,6 +159,24 @@ func goTimeToFormattedTime(t time.Time, numDecimalPlaces int, doLocal bool, loca
 	}
 }
 
+// splitEpochSeconds splits float seconds into whole seconds and nanoseconds, both negative for times before the epoch.
+// The nanoseconds are taken from the number's shortest decimal representation, which is how Miller prints computed
+// floats, rather than from its binary value: the float closest to 1500000000.3 is slightly less than that, so
+// truncating its binary value to milliseconds would give .299.
+func splitEpochSeconds(epochSeconds float64) (int64, int64) {
+	seconds := int64(epochSeconds)
+	if float64(seconds) == epochSeconds {
+		return seconds, 0
+	}
+
+	_, decimals, _ := strings.Cut(strconv.FormatFloat(epochSeconds, 'f', -1, 64), ".")
+	nanoseconds, _ := strconv.ParseInt((decimals + "000000000")[:9], 10, 64)
+	if epochSeconds < 0 {
+		nanoseconds = -nanoseconds
+	}
+	return seconds, nanoseconds
+}
+
 func EpochSecondsToGMT(epochSeconds float64) time.Time {
 	return epochSecondsToTime(epochSeconds, false, nil)
 }
@@ -190,9 +202,7 @@ func EpochNanosecondsToLocationTime(epochNanoseconds int64, location *time.Locat
 }
 
 func epochSecondsToTime(epochSeconds float64, doLocal bool, location *time.Location) time.Time {
-	intPart := int64(epochSeconds)
-	fractionalPart := epochSeconds - float64(intPart)
-	decimalPart := int64(fractionalPart * 1e9)
+	intPart, decimalPart := splitEpochSeconds(epochSeconds)
 	if doLocal {
 		if location == nil {
 			return time.Unix(intPart, decimalPart).Local()
