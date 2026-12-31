@@ -283,6 +283,16 @@ func TestMlrvalDecodeFromYAMLDuplicateKeyIsError(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestMlrvalDecodeFromYAMLKeepsTimestampText(t *testing.T) {
+	input := "day: 2024-01-05\nat: 2024-01-05T01:02:03+05:30\n2024-03-04: x\n"
+	decoder := yaml.NewDecoder(bytes.NewBufferString(input))
+	mv, _, err := MlrvalDecodeFromYAML(decoder)
+	assert.NoError(t, err)
+	assert.Equal(t, []string{"day", "at", "2024-03-04"}, yamlDecodedKeys(t, mv))
+	assert.Equal(t, "2024-01-05", mv.GetMap().Get("day").String())
+	assert.Equal(t, "2024-01-05T01:02:03+05:30", mv.GetMap().Get("at").String())
+}
+
 func TestMlrvalDecodeFromYAMLStringifiedKeyCollision(t *testing.T) {
 	tests := []struct{ name, input string }{
 		{"top-level mapping", "0x2a: integer key\n\"42\": string key\n"},
