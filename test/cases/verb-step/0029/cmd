@@ -1,0 +1,1 @@
+mlr --opprint --from test/input/abixy head -n 4 then step -a shift_lag,shift_lead,shift_lead_5,slwin_1_3 -f i -g a
