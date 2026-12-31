@@ -1,0 +1,10 @@
+Package: foo
+Description: short
+ long one
+Version: 1
+
+Package: bar
+Description: last field in the stanza
+  verbatim line
+ end
+
