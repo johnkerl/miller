@@ -1,1 +1,1 @@
-mlr --iyaml --ojson put '$t = strptime($released, "%Y-%m-%d")' ${CASEDIR}/input
+mlr --iyaml --ojson put -f ${CASEDIR}/mlr ${CASEDIR}/input
