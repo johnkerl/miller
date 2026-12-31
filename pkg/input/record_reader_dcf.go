@@ -197,7 +197,9 @@ func dcfParagraphToRecord(para *control.Paragraph, dedupeFieldNames bool) *mlrva
 		if dcfListFieldNames[k] {
 			mv = mlrval.FromArray(splitCommaList(v))
 		} else {
-			mv = mlrval.FromString(v)
+			// The parser ends every continuation line with a newline. Trim only
+			// one, since a final " ." line is also a newline.
+			mv = mlrval.FromString(strings.TrimSuffix(v, "\n"))
 		}
 
 		if _, err := rec.PutReferenceMaybeDedupe(k, mv, dedupeFieldNames); err != nil {
