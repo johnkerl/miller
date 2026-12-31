@@ -1,1 +1,1 @@
-mlr --icsv --opprint --ofmtf 6 put -q 'for (scale in [0.0001, 1, 10000000]) {emit1 {"scale": scale, "x": scale * $x, "y": scale * $y}}' then stats2 -a linreg-pca -f x,y -g scale test/cases/verb-stats2/0016/input
+mlr --icsv --opprint --ofmtf 6 put -q -f ${CASEDIR}/mlr then stats2 -a linreg-pca -f x,y -g scale test/cases/verb-stats2/0016/input
