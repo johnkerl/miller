@@ -194,6 +194,17 @@ func RegexStringGsub(
 ) string {
 	regex := CompileMillerRegexOrDie(sregex)
 	_, replacementCaptureMatrix := ReplacementHasCaptures(replacement)
+	return RegexCompiledGsub(input, regex, replacement, replacementCaptureMatrix)
+}
+
+// RegexCompiledGsub is the same as RegexStringGsub but with compiled regex and
+// replacement strings.
+func RegexCompiledGsub(
+	input string,
+	regex *regexp.Regexp,
+	replacement string,
+	replacementCaptureMatrix [][]int,
+) string {
 	return regexCompiledSubOrGsub(input, regex, replacement, replacementCaptureMatrix, false)
 }
 
