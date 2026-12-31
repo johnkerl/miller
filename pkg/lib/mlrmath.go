@@ -321,12 +321,46 @@ func lrq(x, m, b float64) float64 {
 	return 1.0 / (1.0 + math.Exp(m*x+b))
 }
 
+// LogisticRegression fits p(y == 1) = 1 / (1 + exp(-m*x-b)). It solves for the
+// standardized z = (x - mean) / stddev, since Newton-Raphson can diverge, and the
+// Hessian can lose all its precision, when x is large, e.g. epoch seconds. Then
+// mz*z + bz = (mz/stddev)*x + (bz - mz*mean/stddev).
 func LogisticRegression(xs, ys []float64) (m, b float64) {
 	m0 := -0.001
 	b0 := 0.002
 	tol := 1e-9
 	maxits := 100
-	return logisticRegressionAux(xs, ys, m0, b0, tol, maxits)
+
+	mean, stddev := meanAndStddev(xs)
+	if stddev == 0 { // The x values are all the same
+		return logisticRegressionAux(xs, ys, m0, b0, tol, maxits)
+	}
+	zs := make([]float64, len(xs))
+	for i, x := range xs {
+		zs[i] = (x - mean) / stddev
+	}
+	mz, bz := logisticRegressionAux(zs, ys, m0, b0, tol, maxits)
+	m = mz / stddev
+	return m, bz - m*mean
+}
+
+// Supporting routine for LogisticRegression. The sums are of differences from the
+// first value, to keep them precise for large values.
+func meanAndStddev(xs []float64) (mean, stddev float64) {
+	if len(xs) == 0 {
+		return 0, 0
+	}
+	n := float64(len(xs))
+	sum := 0.0
+	for _, x := range xs {
+		sum += x - xs[0]
+	}
+	mean = xs[0] + sum/n
+	sum2 := 0.0
+	for _, x := range xs {
+		sum2 += (x - mean) * (x - mean)
+	}
+	return mean, math.Sqrt(sum2 / n)
 }
 
 // Supporting routine for mlr_logistic_regression():
