@@ -44,8 +44,10 @@ func TestCSVReaderStopsOnDirectoryInput(t *testing.T) {
 					}
 					select {
 					case err := <-errorChannel:
-						if !strings.Contains(err.Error(), "is a directory") {
-							t.Errorf("got error %v, want one mentioning is a directory", err)
+						// The rest of the error text is OS-specific: "is a directory"
+						// on Unix, "Incorrect function." on Windows.
+						if !strings.Contains(err.Error(), dir) {
+							t.Errorf("got error %v, want one mentioning %s", err, dir)
 						}
 					default:
 						t.Error("no error reported for a directory input")
