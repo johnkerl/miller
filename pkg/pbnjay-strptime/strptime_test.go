@@ -315,6 +315,10 @@ func TestTruncatedAndLiteralMismatchInputs(t *testing.T) {
 		{"percent_e_missing_literal", "4", "%eabc"},
 		{"percent_e_partial_literal", " 4ab", "%eabc"},
 		{"percent_e_wrong_literal", "4xxx2024", "%eabc%Y"},
+		{"only_date_separator", "-", "%Y-%m-%d"},
+		{"only_date_separators", "//", "%d/%m/%Y"},
+		{"only_time_separator", ":", "%H:%M"},
+		{"missing_first_field", "-05", "%Y-%m"},
 	}
 
 	loc := time.FixedZone("TEST", 3600)

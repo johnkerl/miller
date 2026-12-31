@@ -169,6 +169,11 @@ func strptime_tz(
 	for partsIndex := 0; partsIndex < nparts; /* increment in loop */ {
 		partBetweenPercentSigns := partsBetweenPercentSigns[partsIndex]
 
+		// A missing field can put the index past the end, e.g. the input "-" with "%Y-%m-%d".
+		if inputIdx > len(strptimeInput) {
+			return time.Time{}, ErrFormatMismatch
+		}
+
 		if _debug {
 			fmt.Printf("\n")
 			fmt.Printf("partsIndex %d:     \"%s\"\n", partsIndex, partBetweenPercentSigns)
