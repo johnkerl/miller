@@ -219,6 +219,20 @@ func channelizedCSVRecordScanner(
 			if !multiErrorMode || !isParseErr {
 				break
 			}
+		} else if err != nil {
+			// The reader can hand back a record along with an error. For a read
+			// error such as EISDIR on a directory, every later read returns that
+			// same error along with the same record, so stop on it.
+			var parseErr *csv.ParseError
+			if !errors.As(err, &parseErr) {
+				batch.errs = append(batch.errs, csvScanError{
+					recordIndex: len(batch.records),
+					err:         err,
+					fatal:       true,
+				})
+				break
+			}
+			batch.records = append(batch.records, csvRecord)
 		} else {
 			batch.records = append(batch.records, csvRecord)
 		}

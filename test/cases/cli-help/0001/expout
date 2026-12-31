@@ -906,7 +906,7 @@ Options:
 -h|--help  Show this message.
 Example: mlr rank -f x data/rank-example.csv
 Example: mlr rank -f x -g g data/rank-example.csv
-Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 
 ================================================================
 regularize

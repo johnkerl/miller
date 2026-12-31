@@ -453,7 +453,8 @@ func (tr *TransformerSplit) splitGrouped(
 		var filename string
 		groupByFieldValues, ok := inrecAndContext.Record.GetSelectedValues(tr.groupByFieldNames)
 		if !ok {
-			baseName := fmt.Sprintf("%s_ungrouped.%s", tr.outputFileNamePrefix, tr.outputFileNameSuffix)
+			baseName := fmt.Sprintf("%s%sungrouped.%s", tr.outputFileNamePrefix, tr.fileNamePartJoiner,
+				tr.outputFileNameSuffix)
 			if tr.outputFolder != "" {
 				filename = filepath.Join(tr.outputFolder, baseName)
 			} else {
@@ -495,7 +496,7 @@ func (tr *TransformerSplit) splitGrouped(
 
 // makeUngroupedOutputFileName example: "split_53.csv" or "folder/split_53.csv" with --folder
 func (tr *TransformerSplit) makeUngroupedOutputFileName(k int64) string {
-	baseName := fmt.Sprintf("%s_%d.%s", tr.outputFileNamePrefix, k, tr.outputFileNameSuffix)
+	baseName := fmt.Sprintf("%s%s%d.%s", tr.outputFileNamePrefix, tr.fileNamePartJoiner, k, tr.outputFileNameSuffix)
 	if tr.outputFolder != "" {
 		return filepath.Join(tr.outputFolder, baseName)
 	}
