@@ -1108,6 +1108,8 @@ Options:
                     absent, or has the empty-string value. With -a, a field is
                     'missing' only if it is absent.
 -f {a,b,c}          Field names for fill-down.
+-g {a,b,c}          Fill independently within each group. Records missing any
+                    group-by field pass through unchanged.
 -h|--help           Show this message.
 </pre>
 
@@ -1140,6 +1142,34 @@ a,b,c
 4,5,6
 7,,9
 </pre>
+
+Use `-g` to keep the last value for each group, even when records are interleaved.
+For example, the first reading for B stays empty, and the last reading for A comes from A.
+
+<pre class="pre-highlight-in-pair">
+<b>printf 'site,v\nA,1\nB,\nB,2\nA,\n' | mlr --csv fill-down -g site -f v</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+site,v
+A,1
+B,
+B,2
+A,1
+</pre>
+
+To fill upward from the next reading at the same site on the same day, reverse the
+records before and after filling. Unlike `fill-down`, `tac` buffers the entire input.
+
+```sh
+mlr --csv tac then fill-down -g site,day -f v then tac readings.csv
+```
+
+To fill in both directions, fill downward first. The reverse pass then fills
+only leading gaps in each group with its first available reading.
+
+```sh
+mlr --csv fill-down -g site,day -f v then tac then fill-down -g site,day -f v then tac readings.csv
+```
 
 ## fill-empty
 

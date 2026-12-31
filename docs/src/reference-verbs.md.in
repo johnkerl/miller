@@ -390,6 +390,27 @@ GENMD-RUN-COMMAND
 mlr --csv fill-down -a -f b data/fillable.csv
 GENMD-EOF
 
+Use `-g` to keep the last value for each group, even when records are interleaved.
+For example, the first reading for B stays empty, and the last reading for A comes from A.
+
+GENMD-RUN-COMMAND
+printf 'site,v\nA,1\nB,\nB,2\nA,\n' | mlr --csv fill-down -g site -f v
+GENMD-EOF
+
+To fill upward from the next reading at the same site on the same day, reverse the
+records before and after filling. Unlike `fill-down`, `tac` buffers the entire input.
+
+```sh
+mlr --csv tac then fill-down -g site,day -f v then tac readings.csv
+```
+
+To fill in both directions, fill downward first. The reverse pass then fills
+only leading gaps in each group with its first available reading.
+
+```sh
+mlr --csv fill-down -g site,day -f v then tac then fill-down -g site,day -f v then tac readings.csv
+```
+
 ## fill-empty
 
 GENMD-RUN-COMMAND
