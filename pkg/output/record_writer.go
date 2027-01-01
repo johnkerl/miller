@@ -24,3 +24,19 @@ type IRecordWriter interface {
 		outputIsStdout bool,
 	) error
 }
+
+// Batched writers already hold the first row for column sizing. Compare its
+// field names in order without building a grouping key for every subsequent row.
+func sameTableHeader(first, row *mlrval.Mlrmap) bool {
+	if first.FieldCount != row.FieldCount {
+		return false
+	}
+	a, b := first.Head, row.Head
+	for a != nil {
+		if a.Key != b.Key {
+			return false
+		}
+		a, b = a.Next, b.Next
+	}
+	return true
+}
