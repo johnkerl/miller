@@ -7,6 +7,9 @@ package platform
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
 )
 
 // PowerShell or CMD?
@@ -44,6 +47,31 @@ func GetShellRunArray(command string) []string {
 		cmd = "C:\\Windows\\System32\\cmd.exe"
 	}
 	return []string{cmd, "/c", command}
+}
+
+// GetShellSysProcAttr returns the system-specific process attributes needed to
+// run the output of GetShellRunArray, or nil if there are none.
+//
+// By default Go builds the Windows command line from the argument array, and
+// writes each double quote in an argument as \". cmd.exe doesn't undo that, so
+// it would see the command
+//
+//	type \"a b.txt\"
+//
+// instead of
+//
+//	type "a b.txt"
+//
+// So for cmd.exe the command line is written here, with the command as-is. The
+// outer double quotes are the ones cmd.exe strips after /c. Other shells, such as
+// sh or a COMSPEC of powershell.exe, do undo Go's \", so they keep the default.
+func GetShellSysProcAttr(shellRunArray []string) *syscall.SysProcAttr {
+	if !strings.EqualFold(filepath.Base(shellRunArray[0]), "cmd.exe") {
+		return nil
+	}
+	return &syscall.SysProcAttr{
+		CmdLine: syscall.EscapeArg(shellRunArray[0]) + ` /c "` + shellRunArray[2] + `"`,
+	}
 }
 
 // ShellIsCmd reports whether GetShellRunArray runs commands through cmd.exe
