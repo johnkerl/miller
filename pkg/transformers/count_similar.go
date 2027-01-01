@@ -110,7 +110,8 @@ type TransformerCountSimilar struct {
 	counterFieldName  string
 
 	// State:
-	recordListsByGroup *lib.OrderedMap[*[]*types.RecordAndContext] // map from string to records
+	store              *types.RecordStore
+	recordListsByGroup *lib.OrderedMap[*[]types.RecordRef] // map from string to records
 }
 
 func NewTransformerCountSimilar(
@@ -120,7 +121,8 @@ func NewTransformerCountSimilar(
 	tr := &TransformerCountSimilar{
 		groupByFieldNames:  groupByFieldNames,
 		counterFieldName:   counterFieldName,
-		recordListsByGroup: lib.NewOrderedMap[*[]*types.RecordAndContext](),
+		store:              types.NewRecordStore(),
+		recordListsByGroup: lib.NewOrderedMap[*[]types.RecordRef](),
 	}
 	return tr, nil
 }
@@ -132,37 +134,35 @@ func (tr *TransformerCountSimilar) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
+	inrec := inrecAndContext.Record
 
-		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
-		if !ok { // This particular record doesn't have the specified fields; ignore
-			return nil
-		}
-
-		recordListForGroup := tr.recordListsByGroup.Get(groupingKey)
-		if recordListForGroup == nil { // first time
-			records := []*types.RecordAndContext{}
-			recordListForGroup = &records
-			tr.recordListsByGroup.Put(groupingKey, recordListForGroup)
-		}
-
-		*recordListForGroup = append(*recordListForGroup, inrecAndContext)
-	} else {
-
-		for outer := tr.recordListsByGroup.Head; outer != nil; outer = outer.Next {
-			recordListForGroup := outer.Value
-			// TODO: make 64-bit friendly
-			groupSize := len(*recordListForGroup)
-			mgroupSize := mlrval.FromInt(int64(groupSize))
-			for _, recordAndContext := range *recordListForGroup {
-				recordAndContext.Record.PutCopy(tr.counterFieldName, mgroupSize)
-
-				*outputRecordsAndContexts = append(*outputRecordsAndContexts, recordAndContext)
-			}
-		}
-
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // Emit the stream-terminating null record
+	groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
+	if !ok { // This particular record doesn't have the specified fields; ignore
+		return nil
 	}
+
+	recordListForGroup := tr.recordListsByGroup.Get(groupingKey)
+	if recordListForGroup == nil { // first time
+		recordListForGroup = &[]types.RecordRef{}
+		tr.recordListsByGroup.Put(groupingKey, recordListForGroup)
+	}
+
+	*recordListForGroup = append(*recordListForGroup, tr.store.Add(inrecAndContext))
 	return nil
+}
+
+// EmitHeldRecords implements RecordHolder.
+func (tr *TransformerCountSimilar) EmitHeldRecords(emit func(*types.RecordAndContext)) {
+	defer tr.store.Clear()
+
+	for outer := tr.recordListsByGroup.Head; outer != nil; outer = outer.Next {
+		// TODO: make 64-bit friendly
+		groupSize := len(*outer.Value)
+		mgroupSize := mlrval.FromInt(int64(groupSize))
+		for _, ref := range *outer.Value {
+			recordAndContext := tr.store.Get(ref)
+			recordAndContext.Record.PutCopy(tr.counterFieldName, mgroupSize)
+			emit(recordAndContext)
+		}
+	}
 }

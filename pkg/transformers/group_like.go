@@ -75,13 +75,15 @@ func transformerGroupLikeParseCLI(
 
 type TransformerGroupLike struct {
 	// map from string to record slices
-	recordListsByGroup *lib.OrderedMap[*[]*types.RecordAndContext]
+	store              *types.RecordStore
+	recordListsByGroup *lib.OrderedMap[*[]types.RecordRef]
 }
 
 func NewTransformerGroupLike() (*TransformerGroupLike, error) {
 
 	tr := &TransformerGroupLike{
-		recordListsByGroup: lib.NewOrderedMap[*[]*types.RecordAndContext](),
+		store:              types.NewRecordStore(),
+		recordListsByGroup: lib.NewOrderedMap[*[]types.RecordRef](),
 	}
 
 	return tr, nil
@@ -94,25 +96,27 @@ func (tr *TransformerGroupLike) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
+	inrec := inrecAndContext.Record
 
-		groupingKey := inrec.GetKeysJoined()
+	groupingKey := inrec.GetKeysJoined()
 
-		recordListForGroup := tr.recordListsByGroup.Get(groupingKey)
-		if recordListForGroup == nil { // first time
-			records := []*types.RecordAndContext{}
-			recordListForGroup = &records
-			tr.recordListsByGroup.Put(groupingKey, recordListForGroup)
-		}
-
-		*recordListForGroup = append(*recordListForGroup, inrecAndContext)
-
-	} else {
-		for outer := tr.recordListsByGroup.Head; outer != nil; outer = outer.Next {
-			*outputRecordsAndContexts = append(*outputRecordsAndContexts, *outer.Value...)
-		}
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
+	recordListForGroup := tr.recordListsByGroup.Get(groupingKey)
+	if recordListForGroup == nil { // first time
+		recordListForGroup = &[]types.RecordRef{}
+		tr.recordListsByGroup.Put(groupingKey, recordListForGroup)
 	}
+
+	*recordListForGroup = append(*recordListForGroup, tr.store.Add(inrecAndContext))
 	return nil
+}
+
+// EmitHeldRecords implements RecordHolder.
+func (tr *TransformerGroupLike) EmitHeldRecords(emit func(*types.RecordAndContext)) {
+	defer tr.store.Clear()
+
+	for outer := tr.recordListsByGroup.Head; outer != nil; outer = outer.Next {
+		for _, ref := range *outer.Value {
+			emit(tr.store.Get(ref))
+		}
+	}
 }

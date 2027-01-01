@@ -3,6 +3,7 @@ package transformers
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
 	"github.com/johnkerl/miller/v6/pkg/types"
@@ -156,6 +157,16 @@ func ChainTransformer(
 		intermediateDownstreamDoneChannels[i] = make(chan bool, 1)
 	}
 
+	for _, recordTransformer := range recordTransformers {
+		if _, ok := recordTransformer.(RecordHolder); ok {
+			// The higher setting in main.go lets garbage grow to several times
+			// the size of what's in use. That's fine when little is in use, but
+			// not when holding all records.
+			debug.SetGCPercent(100)
+			break
+		}
+	}
+
 	for i, recordTransformer := range recordTransformers {
 		// Downstream flow: channel a given transformer reads records from
 		irchan := readerRecordChannel
@@ -290,7 +301,11 @@ func runSingleTransformerBatch(
 		// the output channel without involving the record-transformer, since
 		// there is no record to be transformed.
 
-		if inputRecordAndContext.EndOfStream || inputRecordAndContext.Record != nil {
+		holder, isHolder := recordTransformer.(RecordHolder)
+		if isHolder && inputRecordAndContext.EndOfStream {
+			outputRecordsAndContexts = emitHeldRecords(holder, outputRecordsAndContexts, outputRecordChannel)
+			outputRecordsAndContexts = append(outputRecordsAndContexts, inputRecordAndContext)
+		} else if inputRecordAndContext.EndOfStream || inputRecordAndContext.Record != nil {
 			err := recordTransformer.Transform(
 				inputRecordAndContext,
 				&outputRecordsAndContexts,
@@ -335,4 +350,21 @@ func runSingleTransformerBatch(
 	outputRecordChannel <- outputRecordsAndContexts
 
 	return done, nil
+}
+
+// emitHeldRecords sends a RecordHolder's records downstream in batches. It is
+// given the batch in progress, and returns the last batch, which isn't sent yet.
+func emitHeldRecords(
+	holder RecordHolder,
+	batch []*types.RecordAndContext,
+	outputRecordChannel chan<- []*types.RecordAndContext,
+) []*types.RecordAndContext {
+	holder.EmitHeldRecords(func(recordAndContext *types.RecordAndContext) {
+		if len(batch) >= cli.DEFAULT_RECORDS_PER_BATCH {
+			outputRecordChannel <- batch
+			batch = make([]*types.RecordAndContext, 0, cli.DEFAULT_RECORDS_PER_BATCH)
+		}
+		batch = append(batch, recordAndContext)
+	})
+	return batch
 }
