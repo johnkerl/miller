@@ -72,6 +72,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
 	"github.com/johnkerl/miller/v6/pkg/lib"
@@ -149,7 +150,7 @@ func parseCommandLinePassOne(
 		// Old argi is at start of sequence; argi will be after.
 		oargi := argi
 
-		if args[argi][0] == '-' {
+		if strings.HasPrefix(args[argi], "-") {
 			if args[argi] == registry.VersionFlag {
 				// Exiting flag: print immediately, then request exit 0 from the
 				// entrypoint.
