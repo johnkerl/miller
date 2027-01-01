@@ -165,7 +165,7 @@ func TestYAMLKeyStringNonStringKeys(t *testing.T) {
 		1:     "one",
 		"two": 2,
 	}
-	mv, err := mlrvalFromYAMLMap(m)
+	mv, err := mlrvalFromYAMLNative(m)
 	assert.NoError(t, err)
 	assert.True(t, mv.IsMap())
 	rec := mv.GetMap()
@@ -291,4 +291,19 @@ func TestMlrvalDecodeFromYAMLKeepsTimestampText(t *testing.T) {
 	assert.Equal(t, []string{"day", "at", "2024-03-04"}, yamlDecodedKeys(t, mv))
 	assert.Equal(t, "2024-01-05", mv.GetMap().Get("day").String())
 	assert.Equal(t, "2024-01-05T01:02:03+05:30", mv.GetMap().Get("at").String())
+}
+
+func TestMlrvalDecodeFromYAMLStringifiedKeyCollision(t *testing.T) {
+	tests := []struct{ name, input string }{
+		{"top-level mapping", "0x2a: integer key\n\"42\": string key\n"},
+		{"nested mapping", "config: {0x2a: null, \"42\": string key}\n"},
+		{"merged mapping", "base: &base {0x2a: integer key}\nconfig: {<<: *base, \"42\": string key, 9: other}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			decoder := yaml.NewDecoder(strings.NewReader(tt.input))
+			_, _, err := MlrvalDecodeFromYAML(decoder)
+			assert.EqualError(t, err, `distinct YAML mapping keys convert to the same Miller field name "42"`)
+		})
+	}
 }
