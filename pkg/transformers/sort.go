@@ -145,13 +145,16 @@ func transformerSortParseCLI(
 
 		case "-c":
 			// See comments over "-n" -- similar hack.
+			if err := cli.VerbCheckArgCount(verb, opt, args, argi, argc, 1); err != nil {
+				return nil, err
+			}
 			if args[argi] == "-r" {
 				// Treat like "-cr"
 				if err := cli.VerbCheckArgCount(verb, args[argi], args, argi, argc, 1); err != nil {
 					return nil, err
 				}
 				argi++
-				subList, err := cli.VerbGetStringArrayArg(verb, "-nr", args, &argi, argc)
+				subList, err := cli.VerbGetStringArrayArg(verb, "-cr", args, &argi, argc)
 				if err != nil {
 					return nil, err
 				}
