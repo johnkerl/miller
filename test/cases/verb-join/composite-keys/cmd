@@ -1,0 +1,1 @@
+mlr --csv join -j a,b -f test/input/composite-lookup.csv test/input/composite-keys.csv

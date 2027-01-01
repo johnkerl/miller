@@ -1,0 +1,1 @@
+for (scale in [0.0001, 1, 10000000]) {emit1 {"scale": scale, "x": scale * $x, "y": scale * $y}}

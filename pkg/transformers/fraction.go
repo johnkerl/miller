@@ -193,7 +193,7 @@ func (tr *TransformerFraction) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 	if !inrecAndContext.EndOfStream { // Not end of stream; pass 1
 		inrec := inrecAndContext.Record
@@ -206,7 +206,7 @@ func (tr *TransformerFraction) Transform(
 
 		if hasAll {
 			sumsForGroup := tr.sums[groupingKey]
-			var cumusForGroup map[string]*mlrval.Mlrval = nil
+			cumusForGroup := tr.cumus[groupingKey]
 			if sumsForGroup == nil {
 				sumsForGroup = make(map[string]*mlrval.Mlrval)
 				tr.sums[groupingKey] = sumsForGroup
@@ -215,7 +215,7 @@ func (tr *TransformerFraction) Transform(
 			}
 			for _, fractionFieldName := range tr.fractionFieldNames {
 				value := inrec.Get(fractionFieldName)
-				if value != nil {
+				if value != nil && !value.IsVoid() && !value.IsNull() { // empty and JSON-null values are skipped
 					value.AssertNumeric() // may fatal the process
 					sum := sumsForGroup[fractionFieldName]
 					if sum == nil { // First value for group
@@ -243,7 +243,13 @@ func (tr *TransformerFraction) Transform(
 
 				for _, fractionFieldName := range tr.fractionFieldNames {
 					value := outrec.Get(fractionFieldName)
-					if value != nil {
+					if value != nil && (value.IsVoid() || value.IsNull()) {
+						// Empty or JSON null in, empty out; the sums don't include it.
+						outrec.PutCopy(
+							fractionFieldName+tr.outputFieldNameSuffix,
+							mlrval.VOID,
+						)
+					} else if value != nil {
 						value.AssertNumeric() // may fatal the process
 
 						var numerator *mlrval.Mlrval
@@ -289,4 +295,5 @@ func (tr *TransformerFraction) Transform(
 		tr.recordsAndContexts = tr.recordsAndContexts[:0]
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }

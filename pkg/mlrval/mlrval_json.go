@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/johnkerl/miller/v6/pkg/colorizer"
@@ -136,7 +137,16 @@ func MlrvalDecodeFromJSON(decoder *json.Decoder) (
 	if err != nil {
 		return nil, false, err
 	}
+	return MlrvalDecodeFromJSONToken(decoder, startToken)
+}
 
+// MlrvalDecodeFromJSONToken is like MlrvalDecodeFromJSON, but the caller has
+// already read the first token of the value from the decoder.
+func MlrvalDecodeFromJSONToken(decoder *json.Decoder, startToken json.Token) (
+	mlrval *Mlrval,
+	eof bool,
+	err error,
+) {
 	delimiter, isDelim := startToken.(json.Delim)
 	if !isDelim {
 		if startToken == nil {
@@ -316,11 +326,10 @@ func (mv *Mlrval) marshalJSONError(outputIsStdout bool) (string, error) {
 	return colorizer.MaybeColorizeValue(mv.printrep, outputIsStdout), nil
 }
 
+// Arrays can have absent elements, e.g. [$x, $y] when there is no field y. Write them as null, like null-gaps.
 func (mv *Mlrval) marshalJSONAbsent(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_ABSENT)
-	return "", fmt.Errorf(
-		"internal coding error: absent-values should not have been assigned",
-	)
+	return colorizer.MaybeColorizeValue("null", outputIsStdout), nil
 }
 
 func (mv *Mlrval) marshalJSONNull(outputIsStdout bool) (string, error) {
@@ -357,6 +366,10 @@ func (mv *Mlrval) marshalJSONBytes(outputIsStdout bool) (string, error) {
 // escapes, and then \u the rest.
 
 func millerJSONEncodeString(input string) string {
+	if !jsonStringNeedsEscape(input) {
+		return "\"" + input + "\""
+	}
+
 	var buffer bytes.Buffer
 	buffer.WriteByte('"')
 
@@ -397,6 +410,16 @@ func millerJSONEncodeString(input string) string {
 	return buffer.String()
 }
 
+// jsonStringNeedsEscape reports whether millerJSONEncodeString must escape a byte of input.
+func jsonStringNeedsEscape(input string) bool {
+	for i := 0; i < len(input); i++ {
+		if b := input[i]; b < 0x20 || b == '"' || b == '\\' {
+			return true
+		}
+	}
+	return false
+}
+
 func (mv *Mlrval) marshalJSONInt(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_INT)
 	// Other formats would use mv.String(): for example, if the user used hex
@@ -427,7 +450,21 @@ func (mv *Mlrval) marshalJSONFloat(outputIsStdout bool) (string, error) {
 		if !ok {
 			panic("Internal coding error: float-typed mlrval denied float access")
 		}
-		s = strconv.FormatFloat(fval, 'f', -1, 64)
+		// JSON has no infinity and no NaN. strconv.FormatFloat renders them as
+		// "+Inf", "-Inf" and "NaN", which is the same text this check exists to
+		// reject, so re-rendering would emit an invalid JSON number. Write the
+		// text as a JSON string instead: it is the value the other output
+		// formats print, and it keeps the output valid JSON.
+		switch {
+		case math.IsNaN(fval):
+			s = `"NaN"`
+		case math.IsInf(fval, 1):
+			s = `"+Inf"`
+		case math.IsInf(fval, -1):
+			s = `"-Inf"`
+		default:
+			s = strconv.FormatFloat(fval, 'f', -1, 64)
+		}
 	}
 	return colorizer.MaybeColorizeValue(s, outputIsStdout), nil
 }

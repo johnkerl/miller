@@ -5,6 +5,7 @@ package input
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"strings"
 
@@ -132,36 +133,45 @@ func (r *MultiIRSLineReader) Read() (string, error) {
 		return "", io.EOF
 	}
 
-	line := ""
+	var buf []byte
 
 	for {
+		piece, err := r.underlying.ReadBytes(r.end_irs)
 
-		piece, err := r.underlying.ReadString(r.end_irs)
-
-		// If we have EOF and a non-empty line, defer the EOF return to the next Read call.
-		if len(piece) > 0 && lib.IsEOF(err) {
-			r.eof = true
-			err = nil
+		if lib.IsEOF(err) {
+			buf = append(buf, piece...)
+			// If we have EOF and accumulated data, defer the EOF return to the next Read call.
+			if len(buf) > 0 {
+				r.eof = true
+				return string(buf), nil
+			}
+			return "", io.EOF
 		}
 
 		if err != nil {
-			return line, err // includes io.EOF as a non-error "error" case
+			buf = append(buf, piece...)
+			return string(buf), err
 		}
 
-		if strings.HasSuffix(piece, r.irs) {
-			piece = piece[:len(piece)-r.irs_len]
-			line += piece
-			break
+		buf = append(buf, piece...)
+		if len(buf) >= r.irs_len && string(buf[len(buf)-r.irs_len:]) == r.irs {
+			return string(buf[:len(buf)-r.irs_len]), nil
 		}
-
-		if r.eof {
-			line += piece
-			break
-		}
-
 	}
+}
 
-	return line, nil
+type lineReaderResult struct {
+	done bool
+	err  error
+}
+
+// Report the read error on the consumer goroutine, after processing complete
+// lines. An earlier parse error may already have stopped the reader.
+func (r lineReaderResult) finish(filename string, tracker *inputErrorTracker, errorChannel chan<- error) bool {
+	if r.err != nil && !tracker.shouldStop() {
+		tracker.report(fmt.Errorf("%s: %w", filename, r.err), errorChannel)
+	}
+	return r.done
 }
 
 // channelizedLineReader puts the line reading/splitting into its own goroutine in order to pipeline
@@ -173,21 +183,28 @@ func channelizedLineReader(
 	lineReader ILineReader,
 	linesChannel chan<- []string,
 	downstreamDoneChannel <-chan bool, // for mlr head
+	stopScanner <-chan struct{},
 	recordsPerBatch int64,
-) {
+) lineReaderResult {
 	i := int64(0)
-	done := false
+	var result lineReaderResult
 
 	lines := make([]string, 0, recordsPerBatch)
 
 	for {
+		select {
+		case <-stopScanner:
+			close(linesChannel)
+			return result
+		default:
+		}
+
 		line, err := lineReader.Read()
 		if err != nil {
-			if lib.IsEOF(err) {
-				break
-			} else {
-				break
+			if !lib.IsEOF(err) {
+				result.err = err
 			}
+			break
 		}
 
 		i++
@@ -200,22 +217,34 @@ func channelizedLineReader(
 		if i%recordsPerBatch == 0 {
 			select {
 			case <-downstreamDoneChannel:
-				done = true
-				break
+				result.done = true
+			case <-stopScanner:
+				close(linesChannel)
+				return result
 			default:
+			}
+			if result.done {
 				break
 			}
-			if done {
-				break
+			select {
+			case linesChannel <- lines:
+			case <-stopScanner:
+				close(linesChannel)
+				return result
 			}
-			linesChannel <- lines
 			lines = make([]string, 0, recordsPerBatch)
 		}
 
-		if done {
+		if result.done {
 			break
 		}
 	}
-	linesChannel <- lines
+	select {
+	case linesChannel <- lines:
+	case <-stopScanner:
+		close(linesChannel)
+		return result
+	}
 	close(linesChannel) // end-of-stream marker
+	return result
 }

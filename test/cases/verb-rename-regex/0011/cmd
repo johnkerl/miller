@@ -1,0 +1,1 @@
+mlr rename -g 'Usd,$US' test/input/rename-camel-case.dkvp

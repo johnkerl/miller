@@ -18,7 +18,6 @@
 package lib
 
 import (
-	"bytes"
 	"compress/bzip2"
 	"compress/gzip"
 	"compress/zlib"
@@ -28,6 +27,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/johnkerl/miller/v6/pkg/platform"
 )
 
 type TFileInputEncoding int
@@ -104,47 +105,67 @@ func openPrepipedHandleForRead(
 	prepipe string,
 	prepipeIsRaw bool,
 ) (io.ReadCloser, error) {
-	escapedFilename := escapeFileNameForPopen(filename)
-
-	var command string
 	if filename == "" { // stdin
-		command = prepipe
-	} else {
-		if prepipeIsRaw {
-			command = prepipe + " " + escapedFilename
-		} else {
-			command = prepipe + " < " + escapedFilename
-		}
+		return OpenInboundHalfPipe(prepipe, "")
 	}
 
-	return OpenInboundHalfPipe(command)
+	if !prepipeIsRaw {
+		// --prepipe: Miller opens the file and gives it to the command as its
+		// stdin, so the filename never appears in the shell command line.
+		return OpenInboundHalfPipe(prepipe, filename)
+	}
+
+	// --prepipex: the filename is an argument to the command, so it has to go
+	// into the command line.
+	escapedFilename, err := escapeFileNameForPopen(filename, platform.ShellIsCmd())
+	if err != nil {
+		return nil, err
+	}
+	return OpenInboundHalfPipe(prepipe+" "+escapedFilename, "")
 }
 
-// Avoids shell-injection cases by replacing single-quote with backslash
-// single-quote and double-quote with backslack double-quote, then wrapping the
-// entire result in initial and final single-quote.
-// Also wraps in single quotes in case the filename has whitespace in it
-func escapeFileNameForPopen(filename string) string {
-	var buffer bytes.Buffer
-	foundQuoteOrSpace := false
-	for _, c := range filename {
-		switch c {
-		case '\'', '"':
-			buffer.WriteRune('\'')
-			buffer.WriteRune(c)
-			buffer.WriteRune('\'')
-			foundQuoteOrSpace = true
-		case ' ':
-			buffer.WriteRune(c)
-			foundQuoteOrSpace = true
-		default:
-			buffer.WriteRune(c)
+// cmdSpecialCharacters are characters which cmd.exe can interpret even inside
+// double quotes (% and !, for variable expansion), or which are command
+// separators or redirects outside them. Windows filenames can't contain " | < >,
+// but they can contain the others.
+const cmdSpecialCharacters = "%!&|<>^\""
+
+// escapeFileNameForPopen quotes a filename for interpolation into a shell
+// command line, to avoid shell injection via filenames containing shell
+// metacharacters such as ; | & $ ` ( ) < > or quotes.
+//
+// For a POSIX sh, the filename is always wrapped in single quotes, inside
+// which sh treats every character literally except the single quote itself.
+// Each embedded single quote is written as close-quote, backslash-escaped
+// quote, reopen-quote:
+//
+//	'\''
+//
+// For cmd.exe there is no reliable way to escape every special character
+// (in particular, % expands variables even inside double quotes), so
+// filenames containing any of cmdSpecialCharacters are rejected with an
+// error. Other filenames are wrapped in double quotes, for spaces.
+//
+// A filename starting with '-' is prefixed with "./" (".\" for cmd.exe) so
+// that the command doesn't parse it as an option.
+func escapeFileNameForPopen(filename string, shellIsCmd bool) (string, error) {
+	if shellIsCmd {
+		if strings.ContainsAny(filename, cmdSpecialCharacters) {
+			return "", fmt.Errorf(
+				"filename %q contains one of the characters %s, which can't be passed safely to cmd.exe with --prepipex",
+				filename, cmdSpecialCharacters,
+			)
 		}
+		if strings.HasPrefix(filename, "-") {
+			filename = ".\\" + filename
+		}
+		return "\"" + filename + "\"", nil
 	}
-	if foundQuoteOrSpace {
-		return "'" + buffer.String() + "'"
+
+	if strings.HasPrefix(filename, "-") {
+		filename = "./" + filename
 	}
-	return buffer.String()
+	return "'" + strings.ReplaceAll(filename, "'", `'\''`) + "'", nil
 }
 
 // TODO: comment
@@ -153,7 +174,7 @@ func openEncodedHandleForRead(
 	encoding TFileInputEncoding,
 	filename string,
 ) (io.ReadCloser, error) {
-	switch encoding {
+	switch FindInputEncoding(filename, encoding) {
 	case FileInputEncodingBzip2:
 		return NewBZip2ReadCloser(handle), nil
 	case FileInputEncodingGzip:
@@ -161,21 +182,6 @@ func openEncodedHandleForRead(
 	case FileInputEncodingZlib:
 		return zlib.NewReader(handle)
 	case FileInputEncodingZstd:
-		return NewZstdReadCloser(handle)
-	}
-
-	InternalCodingErrorIf(encoding != FileInputEncodingDefault)
-
-	if strings.HasSuffix(filename, ".bz2") {
-		return NewBZip2ReadCloser(handle), nil
-	}
-	if strings.HasSuffix(filename, ".gz") {
-		return gzip.NewReader(handle)
-	}
-	if strings.HasSuffix(filename, ".z") {
-		return zlib.NewReader(handle)
-	}
-	if strings.HasSuffix(filename, ".zst") {
 		return NewZstdReadCloser(handle)
 	}
 
@@ -289,14 +295,17 @@ func FindInputEncoding(
 	if strings.HasSuffix(filename, ".z") {
 		return FileInputEncodingZlib
 	}
+	if strings.HasSuffix(filename, ".zst") {
+		return FileInputEncodingZstd
+	}
 	return FileInputEncodingDefault
 }
 
 // WrapOutputHandle wraps a file-write handle with a decompressor.  The first
 // return value is the wrapped handle. The second is true if the returned
 // handle needs to be closed separately from the original.  The third is for
-// in-process compression we can't undo: namely, as of September 2021 the gzip
-// and zlib libraries support write-closers, but the bzip2 library does not.
+// in-process compression we can't undo: namely, the gzip, zlib, and zstd
+// libraries support write-closers, but the bzip2 library does not.
 func WrapOutputHandle(
 	fileWriteHandle io.WriteCloser,
 	inputFileEncoding TFileInputEncoding,
@@ -308,6 +317,14 @@ func WrapOutputHandle(
 		return gzip.NewWriter(fileWriteHandle), true, nil
 	case FileInputEncodingZlib:
 		return zlib.NewWriter(fileWriteHandle), true, nil
+	case FileInputEncodingZstd:
+		// By default the encoder writes nothing at all for empty output, which
+		// other zstd tools don't accept as a zstd file.
+		zstdHandle, err := zstd.NewWriter(fileWriteHandle, zstd.WithZeroFrames(true))
+		if err != nil {
+			return fileWriteHandle, false, err
+		}
+		return zstdHandle, true, nil
 	default:
 		return fileWriteHandle, false, nil
 	}

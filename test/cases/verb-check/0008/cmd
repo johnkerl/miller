@@ -1,0 +1,1 @@
+mlr --tsv check -n 2 ${CASEDIR}/input.tsv

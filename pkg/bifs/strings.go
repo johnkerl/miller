@@ -260,10 +260,13 @@ func BIF_leftpad(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
 	inputLength := lib.UTF8Strlen(inputString)
 	padLength := lib.UTF8Strlen(padString)
 	targetLength := input2.AcquireIntValue()
+	if padLength == 0 || targetLength <= inputLength {
+		return mlrval.FromString(inputString)
+	}
 	outputLength := inputLength
 
 	var buffer bytes.Buffer
-	for outputLength+padLength <= targetLength {
+	for targetLength-outputLength >= padLength {
 		buffer.WriteString(padString)
 		outputLength += padLength
 	}
@@ -293,11 +296,14 @@ func BIF_rightpad(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
 	inputLength := lib.UTF8Strlen(inputString)
 	padLength := lib.UTF8Strlen(padString)
 	targetLength := input2.AcquireIntValue()
+	if padLength == 0 || targetLength <= inputLength {
+		return mlrval.FromString(inputString)
+	}
 	outputLength := inputLength
 
 	var buffer bytes.Buffer
 	buffer.WriteString(inputString)
-	for outputLength+padLength <= targetLength {
+	for targetLength-outputLength >= padLength {
 		buffer.WriteString(padString)
 		outputLength += padLength
 	}
@@ -373,6 +379,12 @@ func BIF_capitalize(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_clean_whitespace(input1 *mlrval.Mlrval) *mlrval.Mlrval {
+	// Only strings can have whitespace to clean. Other types would not survive the
+	// round trip through their string representation: maps, arrays, and JSON null
+	// would come back as strings.
+	if !input1.IsStringOrVoid() {
+		return input1
+	}
 	mv := BIF_strip(
 		BIF_collapse_whitespace_regexp(
 			input1, _whitespace_regexp,

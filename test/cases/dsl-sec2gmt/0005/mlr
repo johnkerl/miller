@@ -1,0 +1,4 @@
+$one_arg = sec2gmt($t);
+$two_args = sec2gmt($t, 3);
+# Absent in, absent out: this assignment is skipped.
+$absent = sec2gmt($nosuch, 3);

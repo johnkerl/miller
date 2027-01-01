@@ -48,6 +48,7 @@ func transformerGapParseCLI(
 	argi++
 
 	gapCount := int64(-1)
+	haveGapCount := false
 	var groupByFieldNames []string = nil
 
 	var err error
@@ -71,6 +72,10 @@ func transformerGapParseCLI(
 			if err != nil {
 				return nil, err
 			}
+			if gapCount <= 0 {
+				return nil, cli.VerbErrorf(verb, "-n must be positive; got %d", gapCount)
+			}
+			haveGapCount = true
 
 		case "-g":
 			groupByFieldNames, err = cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
@@ -83,7 +88,7 @@ func transformerGapParseCLI(
 		}
 	}
 
-	if gapCount == -1 && groupByFieldNames == nil {
+	if !haveGapCount && groupByFieldNames == nil {
 		transformerGapUsage(os.Stderr)
 		return nil, cli.ErrUsagePrinted
 	}
@@ -119,6 +124,9 @@ func NewTransformerGap(
 	gapCount int64,
 	groupByFieldNames []string,
 ) (*TransformerGap, error) {
+	if groupByFieldNames == nil && gapCount <= 0 {
+		return nil, cli.VerbErrorf(verbNameGap, "-n must be positive; got %d", gapCount)
+	}
 
 	tr := &TransformerGap{
 		gapCount:          gapCount,
@@ -142,9 +150,9 @@ func (tr *TransformerGap) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 func (tr *TransformerGap) transformUnkeyed(
@@ -152,7 +160,7 @@ func (tr *TransformerGap) transformUnkeyed(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		if tr.recordCount > 0 && tr.recordCount%tr.gapCount == 0 {
 			newrec := mlrval.NewMlrmapAsRecord()
@@ -165,6 +173,7 @@ func (tr *TransformerGap) transformUnkeyed(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
 	}
+	return nil
 }
 
 func (tr *TransformerGap) transformKeyed(
@@ -172,7 +181,7 @@ func (tr *TransformerGap) transformKeyed(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -194,4 +203,5 @@ func (tr *TransformerGap) transformKeyed(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
 	}
+	return nil
 }

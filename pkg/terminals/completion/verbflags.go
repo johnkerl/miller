@@ -24,6 +24,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/transformers"
@@ -60,6 +61,39 @@ func verbFlagTakesArg(verb string, flag string) (found bool, takesArg bool) {
 	info := getVerbFlagInfo(verb)
 	ta, ok := info.takesArg[flag]
 	return ok, ta
+}
+
+// verbFlagValueCandidates returns fixed enum values declared by the verb's
+// structured option metadata. Other value types, including field names and
+// arbitrary strings, keep the normal filename fallback.
+func verbFlagValueCandidates(verb string, flag string, cur string) ([]string, bool) {
+	setup := transformers.LookUp(verb)
+	if setup == nil {
+		return nil, false
+	}
+	for _, option := range setup.Options {
+		if option.Type != "enum" || (option.Flag != flag && !slices.Contains(option.Aliases, flag)) {
+			continue
+		}
+		if len(option.Values) == 0 {
+			return nil, false
+		}
+		start := 0
+		if option.CommaSeparated {
+			start = strings.LastIndexByte(cur, ',') + 1
+		}
+		candidates := filterByPrefix(option.Values, cur[start:])
+		if start == 0 {
+			return candidates, true
+		}
+		// An empty suffix can return the metadata slice itself. Prefix a copy.
+		candidates = slices.Clone(candidates)
+		for i, candidate := range candidates {
+			candidates[i] = cur[:start] + candidate
+		}
+		return candidates, true
+	}
+	return nil, false
 }
 
 func getVerbFlagInfo(verb string) *verbFlagInfo {

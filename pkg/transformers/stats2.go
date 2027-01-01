@@ -19,7 +19,7 @@ const verbNameStats2 = "stats2"
 const stats2KeySeparator = "\001"
 
 var stats2Options = []OptionSpec{
-	{Flag: "-a", Arg: "{linreg-ols,corr,...}", Type: "enum", Desc: "Names of accumulators: one or more of the listed values.", Values: []string{"linreg-ols", "linreg-pca", "r2", "logireg", "corr", "cov"}},
+	{Flag: "-a", Arg: "{linreg-ols,corr,...}", Type: "enum", Desc: "Names of accumulators: one or more of the listed values.", CommaSeparated: true, Values: utils.Stats2AccumulatorNames()},
 	{Flag: "-f", Arg: "{a,b,c,d}", Type: "csv-list", Desc: "Value-field name-pairs on which to compute statistics. There must be an even number of names."},
 	{Flag: "-g", Arg: "{e,f,g}", Type: "csv-list", Desc: "Optional group-by-field names."},
 	{Flag: "-v", Type: "bool", Desc: "Print additional output for linreg-pca."},
@@ -261,11 +261,13 @@ func (tr *TransformerStats2) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 	if !inrecAndContext.EndOfStream {
 
-		tr.ingest(inrecAndContext)
+		if err := tr.ingest(inrecAndContext); err != nil {
+			return err
+		}
 
 		if tr.doIterativeStats {
 			// The input record is modified in this case, with new fields appended
@@ -283,18 +285,17 @@ func (tr *TransformerStats2) Transform(
 		}
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerStats2) ingest(
 	inrecAndContext *types.RecordAndContext,
-) {
+) error {
 	inrec := inrecAndContext.Record
 
-	// E.g. if grouping by "a" and "b", and the current record has a=circle, b=blue,
-	// then groupingKey is the string "circle,blue".
 	groupingKey, groupByFieldValues, ok := inrec.GetSelectedValuesAndJoined(tr.groupByFieldNameList)
 	if !ok {
-		return
+		return nil
 	}
 
 	tr.groupingKeysToGroupByFieldValues.Put(groupingKey, groupByFieldValues)
@@ -334,7 +335,7 @@ func (tr *TransformerStats2) ingest(
 		if mval1 == nil || mval2 == nil { // Key absent in current record
 			continue
 		}
-		if mval1.IsVoid() || mval2.IsVoid() { // Key present in current record but with empty value
+		if mval1.IsVoid() || mval2.IsVoid() || mval1.IsNull() || mval2.IsNull() { // Key present in current record but with empty or JSON-null value
 			continue
 		}
 
@@ -349,8 +350,7 @@ func (tr *TransformerStats2) ingest(
 					tr.doVerbose,
 				)
 				if accumulator == nil {
-					fmt.Fprintf(os.Stderr, "mlr stats2: accumulator creation failed\n")
-					os.Exit(1)
+					return cli.VerbErrorf(verbNameStats2, "accumulator creation failed")
 				}
 				valueFieldsToAccumulator.Put(accumulatorName, accumulator)
 			}
@@ -369,6 +369,7 @@ func (tr *TransformerStats2) ingest(
 			)
 		}
 	}
+	return nil
 }
 
 func (tr *TransformerStats2) emit(
@@ -449,7 +450,7 @@ func (tr *TransformerStats2) fit(
 					// Note R2, cov, corr, etc have no non-trivial fit-function
 					mval1 := record.Get(valueFieldName1)
 					mval2 := record.Get(valueFieldName2)
-					if mval1 != nil && mval2 != nil {
+					if mval1 != nil && mval2 != nil && !mval1.IsVoid() && !mval2.IsVoid() && !mval1.IsNull() && !mval2.IsNull() { // empty and JSON-null values are skipped
 						accumulator.Fit(
 							mval1.GetNumericToFloatValueOrDie(),
 							mval2.GetNumericToFloatValueOrDie(),

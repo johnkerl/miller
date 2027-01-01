@@ -68,6 +68,7 @@ package transformers
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/bifs"
@@ -81,10 +82,18 @@ import (
 // For EWMA
 const DEFAULT_STRING_ALPHA = "0.5"
 
+func stepperOptionValues() []string {
+	values := make([]string, 0, len(STEPPER_LOOKUP_TABLE))
+	for _, stepper := range STEPPER_LOOKUP_TABLE {
+		values = append(values, stepper.name)
+	}
+	return values
+}
+
 const verbNameStep = "step"
 
 var stepOptions = []OptionSpec{
-	{Flag: "-a", Arg: "{delta,rsum,...}", Type: "enum", Desc: "Names of steppers: comma-separated, one or more of the listed values.", Values: []string{"counter", "delta", "ewma", "from-first", "ratio", "rprod", "rsum", "shift", "shift_lag", "shift_lead", "slwin"}},
+	{Flag: "-a", Arg: "{delta,rsum,...}", Type: "enum", Desc: "Names of steppers: comma-separated, one or more of the listed values.", CommaSeparated: true, Values: stepperOptionValues()},
 	{Flag: "-f", Arg: "{a,b,c}", Type: "csv-list", Desc: "Value-field names on which to compute statistics."},
 	{Flag: "-g", Arg: "{d,e,f}", Type: "csv-list", Desc: "Optional group-by-field names."},
 	{Flag: "-F", Type: "bool", Desc: "Computes integerable things (e.g. counter) in floating point. As of Miller 6 this happens automatically, but the flag is accepted as a no-op for backward compatibility with Miller 5 and below."},
@@ -121,6 +130,12 @@ func transformerStepUsage(
 	fmt.Fprintf(o, "  mlr %s -a ewma -d 0.1,0.9 -o smooth,rough -f x,y\n", verbNameStep)
 	fmt.Fprintf(o, "  mlr %s -a ewma -d 0.1,0.9 -o smooth,rough -f x,y -g group_name\n", verbNameStep)
 	fmt.Fprintf(o, "  mlr %s -a slwin_9_0,slwin_0_9 -f x\n", verbNameStep)
+	fmt.Fprintf(o, "  mlr %s -a shift_lag_12 -f sales\n", verbNameStep)
+	fmt.Fprintf(o, "\n")
+	fmt.Fprintf(o, "The shift, shift_lag, shift_lead, delta, and ratio steppers accept an\n")
+	fmt.Fprintf(o, "optional trailing count: shift_lag_{n} refers n records back, and\n")
+	fmt.Fprintf(o, "shift_lead_{n} refers n records forward. The plain forms are equivalent\n")
+	fmt.Fprintf(o, "to a count of 1: e.g. shift_lag is the same as shift_lag_1.\n")
 
 	fmt.Fprintf(o, "\n")
 	fmt.Fprintf(o, "Please see https://miller.readthedocs.io/en/latest/reference-verbs.html#filter or\n")
@@ -172,6 +187,16 @@ func transformerStepParseCLI(
 			for _, stepperName := range stepperNames {
 				stepperInput := stepperInputFromName(stepperName)
 				if stepperInput == nil {
+					if stepperNameHasBadCount(stepperName) {
+						return nil, cli.VerbErrorf(
+							verb, "stepper \"%s\": count must be a positive integer", stepperName,
+						)
+					}
+					if stepperNameHasNegativeSlwin(stepperName) {
+						return nil, cli.VerbErrorf(
+							verb, "stepper needed non-negative num-backward & num-forward in %s.", stepperName,
+						)
+					}
 					return nil, cli.VerbErrorf(verb, "stepper \"%s\" not found", stepperName)
 				}
 				stepperInputs = append(stepperInputs, stepperInput)
@@ -354,26 +379,31 @@ func (tr *TransformerStep) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 
 	if !inrecAndContext.EndOfStream {
-		tr.handleRecord(inrecAndContext, outputRecordsAndContexts)
+		if err := tr.handleRecord(inrecAndContext, outputRecordsAndContexts); err != nil {
+			return err
+		}
 
 	} else {
 		// As described in comments at the top of this file: process through all delayed-input
 		// records for shift_lead, forward-sliding-window, etc. steppers.
 		for pe := tr.log.Head; pe != nil; pe = pe.Next {
 			logEntry := pe.Value
-			// Shift by one -- if 'current' is the 9th record and 'next' is 10th, and there's no
-			// 11th, 'current' becomes the 10th and the 'next' becomes nil.
-			logEntry.windowKeeper.Ingest(nil)
+			// Shift until this record is current. One shift is enough unless its group has fewer
+			// records than the look-ahead, in which case the window never filled.
+			for logEntry.windowKeeper.Get(0) != logEntry.recordAndContext {
+				logEntry.windowKeeper.Ingest(nil)
+			}
 			tr.handleDrainRecord(logEntry, outputRecordsAndContexts)
 		}
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-		return
+		return nil
 	}
+	return nil
 }
 
 // handleRecord processes records received before the end of the record stream is seen.
@@ -383,7 +413,7 @@ func (tr *TransformerStep) Transform(
 func (tr *TransformerStep) handleRecord(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
-) {
+) error {
 	inrec := inrecAndContext.Record
 
 	// Group-by field names are ["a", "b"]
@@ -392,7 +422,7 @@ func (tr *TransformerStep) handleRecord(
 	groupingKey, gok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
 	if !gok { // current record doesn't have fields to be stepped; pass it along
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-		return
+		return nil
 	}
 
 	// Create the data structure on first reference
@@ -419,12 +449,51 @@ func (tr *TransformerStep) handleRecord(
 	// E.g. if x=3.4 and y=5.6 then this is [3.4, 5.6]
 	valueFieldValues, _ := inrec.ReferenceSelectedValues(tr.valueFieldNames)
 
+	// The steppers write to the record at the window center. With forward-looking steppers such
+	// as shift_lead, that is an earlier record than the current one, so it is the center record,
+	// not the current one, whose fields decide what gets stepped. It is nil until the window fills.
+	var centerFieldValues []*mlrval.Mlrval
+	if icenter := windowKeeper.Get(0); icenter != nil {
+		centerrec := icenter.(*types.RecordAndContext).Record
+		centerFieldValues, _ = centerrec.ReferenceSelectedValues(tr.valueFieldNames)
+	}
+
 	// For x=3.4 and y=5.6:
 	for i, valueFieldName := range tr.valueFieldNames {
-		valueFieldValue := valueFieldValues[i]
-		if valueFieldValue == nil { // not present in the current record
+		accFieldToAccState := groupToAccField[valueFieldName]
+
+		// Allocate steppers for fields present in the current record, so that they exist by the
+		// time this record is at the window center, which may be only at end of stream.
+		if valueFieldValues[i] != nil {
+			if accFieldToAccState == nil {
+				accFieldToAccState = make(map[string]tStepper)
+				groupToAccField[valueFieldName] = accFieldToAccState
+			}
+			for _, stepperInput := range tr.stepperInputs {
+				if _, present := accFieldToAccState[stepperInput.name]; !present {
+					stepper, err := allocateStepper(
+						stepperInput,
+						valueFieldName,
+						tr.stringAlphas,
+						tr.ewmaSuffixes,
+					)
+					if err != nil {
+						return err
+					}
+					if stepper == nil {
+						return cli.VerbErrorf(verbNameStep, "stepper allocation failed")
+					}
+					accFieldToAccState[stepperInput.name] = stepper
+				}
+			}
+		}
+
+		if centerFieldValues == nil {
+			continue
+		}
+
+		if centerFieldValues[i] == nil { // not present in the center record
 			// Notify any steppers that cache prev values so they don't carry stale state.
-			accFieldToAccState := groupToAccField[valueFieldName]
 			if accFieldToAccState != nil {
 				for _, stepperInput := range tr.stepperInputs {
 					if stepper, present := accFieldToAccState[stepperInput.name]; present {
@@ -437,30 +506,9 @@ func (tr *TransformerStep) handleRecord(
 			continue
 		}
 
-		accFieldToAccState := groupToAccField[valueFieldName]
-		if accFieldToAccState == nil {
-			accFieldToAccState = make(map[string]tStepper)
-			groupToAccField[valueFieldName] = accFieldToAccState
-		}
-
 		// for "delta", "rsum":
 		for _, stepperInput := range tr.stepperInputs {
-			stepper, present := accFieldToAccState[stepperInput.name]
-			if !present {
-				stepper = allocateStepper(
-					stepperInput,
-					valueFieldName,
-					tr.stringAlphas,
-					tr.ewmaSuffixes,
-				)
-				if stepper == nil {
-					fmt.Fprintf(os.Stderr, "mlr step: stepper allocation failed\n")
-					os.Exit(1)
-				}
-				accFieldToAccState[stepperInput.name] = stepper
-			}
-
-			stepper.process(windowKeeper)
+			accFieldToAccState[stepperInput.name].process(windowKeeper)
 		}
 	}
 
@@ -469,6 +517,7 @@ func (tr *TransformerStep) handleRecord(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, outrecAndContext)
 		tr.removeFromLog(outrecAndContext)
 	}
+	return nil
 }
 
 // handleDrainRecord processes records received after the end of the record stream is seen.  The
@@ -572,7 +621,7 @@ type tStepperAllocator func(
 	inputFieldName string,
 	stringAlphas []string,
 	ewmaSuffixes []string,
-) tStepper
+) (tStepper, error)
 
 type tStepperInput struct {
 	name               string
@@ -613,9 +662,11 @@ var STEPPER_LOOKUP_TABLE = []tStepperLookup{
 	},
 	{
 		name:                 "delta",
+		nameIsVariable:       true,
+		ownsPrefix:           stepperDeltaOwnsName,
 		stepperInputFromName: stepperDeltaInputFromName,
 		stepperAllocator:     stepperDeltaAlloc,
-		desc:                 "Compute differences in field(s) between successive records",
+		desc:                 "Compute differences in field(s) between successive records. Use delta or equivalently delta_1 for the previous record, or delta_{n} for n records back.",
 	},
 	{
 		name:                 "ewma",
@@ -631,9 +682,11 @@ var STEPPER_LOOKUP_TABLE = []tStepperLookup{
 	},
 	{
 		name:                 "ratio",
+		nameIsVariable:       true,
+		ownsPrefix:           stepperRatioOwnsName,
 		stepperInputFromName: stepperRatioInputFromName,
 		stepperAllocator:     stepperRatioAlloc,
-		desc:                 "Compute ratios in field(s) between successive records",
+		desc:                 "Compute ratios in field(s) between successive records. Use ratio or equivalently ratio_1 for the previous record, or ratio_{n} for n records back.",
 	},
 	{
 		name:                 "rprod",
@@ -649,21 +702,27 @@ var STEPPER_LOOKUP_TABLE = []tStepperLookup{
 	},
 	{
 		name:                 "shift",
+		nameIsVariable:       true,
+		ownsPrefix:           stepperShiftOwnsName,
 		stepperInputFromName: stepperShiftInputFromName,
 		stepperAllocator:     stepperShiftAlloc,
-		desc:                 "Alias for shift_lag",
+		desc:                 "Alias for shift_lag. Use shift or equivalently shift_1 for the previous record, or shift_{n} for n records back.",
 	},
 	{
 		name:                 "shift_lag",
+		nameIsVariable:       true,
+		ownsPrefix:           stepperShiftLagOwnsName,
 		stepperInputFromName: stepperShiftLagInputFromName,
 		stepperAllocator:     stepperShiftLagAlloc,
-		desc:                 "Include value(s) in field(s) from the previous record, if any",
+		desc:                 "Include value(s) in field(s) from the previous record, if any. Use shift_lag or equivalently shift_lag_1 for the previous record, or shift_lag_{n} for n records back.",
 	},
 	{
 		name:                 "shift_lead",
+		nameIsVariable:       true,
+		ownsPrefix:           stepperShiftLeadOwnsName,
 		stepperInputFromName: stepperShiftLeadInputFromName,
 		stepperAllocator:     stepperShiftLeadAlloc,
-		desc:                 "Include value(s) in field(s) from the next record, if any",
+		desc:                 "Include value(s) in field(s) from the next record, if any. Use shift_lead or equivalently shift_lead_1 for the next record, or shift_lead_{n} for n records forward.",
 	},
 	{
 		name:                 "slwin",
@@ -698,7 +757,7 @@ func allocateStepper(
 	inputFieldName string,
 	stringAlphas []string,
 	ewmaSuffixes []string,
-) tStepper {
+) (tStepper, error) {
 	for _, stepperLookup := range STEPPER_LOOKUP_TABLE {
 		if stepperLookup.nameIsVariable {
 			if stepperLookup.ownsPrefix(stepperInput.name) {
@@ -720,24 +779,122 @@ func allocateStepper(
 			}
 		}
 	}
-	return nil
+	return nil, nil
+}
+
+// parseStepperCount parses stepper names which accept an optional trailing
+// number-of-records-back/forward, like "shift_lag" (count 1) or "shift_lag_12"
+// (count 12). It returns ok=false if the name is neither the base name nor the
+// base name followed by an underscore and a positive integer.
+func parseStepperCount(
+	stepperName string,
+	baseName string,
+) (count int, ok bool) {
+	if stepperName == baseName {
+		return 1, true
+	}
+	prefix := baseName + "_"
+	if !strings.HasPrefix(stepperName, prefix) {
+		return 0, false
+	}
+	suffix := stepperName[len(prefix):]
+	if suffix == "" {
+		return 0, false
+	}
+	for _, c := range suffix {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(suffix)
+	if err != nil || n < 1 {
+		return 0, false
+	}
+	return n, true
+}
+
+// stepperCountSuffixBases lists the steppers which accept an optional
+// trailing count, e.g. "shift_lag_12". Longer names come first so that e.g.
+// "shift_lag_0" reports against base "shift_lag" rather than "shift".
+var stepperCountSuffixBases = []string{"shift_lead", "shift_lag", "shift", "delta", "ratio"}
+
+// stepperNameHasBadCount detects stepper names which look like the
+// count-suffixed form of a known stepper but whose suffix is not a positive
+// integer -- e.g. "delta_0", "delta_-1", "delta_x" -- so the CLI parser can
+// give a more specific error than "stepper not found".
+func stepperNameHasBadCount(
+	stepperName string,
+) bool {
+	for _, baseName := range stepperCountSuffixBases {
+		if strings.HasPrefix(stepperName, baseName+"_") {
+			if _, ok := parseStepperCount(stepperName, baseName); !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// tValueRing is a fixed-size ring buffer of cached field values, used by the
+// steppers which reference a value from n records back -- e.g. shift_lag_7,
+// delta_7, ratio_7 -- as well as their unparameterized forms (n=1). Steppers
+// cache copies of previous values in their own state, rather than reading
+// from the window keeper's stored (already-emitted) records, which avoids a
+// race condition when downstream transformers run concurrently.
+type tValueRing struct {
+	values []*mlrval.Mlrval
+	next   int
+	filled int
+}
+
+func newValueRing(n int) *tValueRing {
+	return &tValueRing{
+		values: make([]*mlrval.Mlrval, n),
+		next:   0,
+		filled: 0,
+	}
+}
+
+// push inserts the newest value into the ring, returning the value from n
+// records back -- along with whether n records have been seen yet. A nil
+// value means the record n back did not have the field in question.
+func (ring *tValueRing) push(value *mlrval.Mlrval) (nBack *mlrval.Mlrval, has bool) {
+	nBack = ring.values[ring.next]
+	has = ring.filled >= len(ring.values)
+	ring.values[ring.next] = value
+	ring.next = (ring.next + 1) % len(ring.values)
+	if !has {
+		ring.filled++
+	}
+	return nBack, has
 }
 
 // Implementations of individual steppers, like "delta" or "rsum"
 
+// The stepper name may be "delta" for difference from the previous record, or
+// e.g. "delta_7" for difference from 7 records back.
 type tStepperDelta struct {
 	inputFieldName  string
 	outputFieldName string
-	prevValue       *mlrval.Mlrval
-	hasPrev         bool
+	prevValues      *tValueRing
+}
+
+func stepperDeltaOwnsName(
+	stepperName string,
+) bool {
+	_, ok := parseStepperCount(stepperName, "delta")
+	return ok
 }
 
 func stepperDeltaInputFromName(
 	stepperName string,
 ) *tStepperInput {
+	if _, ok := parseStepperCount(stepperName, "delta"); !ok {
+		return nil
+	}
 	return &tStepperInput{
 		name: stepperName,
-		// numRecordsBackward is 0: delta caches the previous value in its own struct
+		// numRecordsBackward is 0: delta caches previous values in its own struct
 		// rather than reading from the window keeper's stored (already-emitted) records,
 		// which avoids a race condition when downstream transformers run concurrently.
 		numRecordsBackward: 0,
@@ -750,11 +907,13 @@ func stepperDeltaAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
+	count, _ := parseStepperCount(stepperInput.name, "delta")
 	return &tStepperDelta{
 		inputFieldName:  inputFieldName,
-		outputFieldName: inputFieldName + "_delta",
-	}
+		outputFieldName: inputFieldName + "_" + stepperInput.name,
+		prevValues:      newValueRing(count),
+	}, nil
 }
 
 func (stepper *tStepperDelta) process(
@@ -768,42 +927,64 @@ func (stepper *tStepperDelta) process(
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
 
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		stepper.prevValues.push(nil)
+		return
+	}
+
 	if currval.IsVoid() {
-		stepper.prevValue = nil
-		stepper.hasPrev = true
+		stepper.prevValues.push(nil)
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
 		return
 	}
 
+	prevValue, hasPrev := stepper.prevValues.push(currval.Copy())
 	delta := mlrval.FromInt(0)
-	if stepper.hasPrev && stepper.prevValue != nil {
-		delta = bifs.BIF_minus_binary(currval, stepper.prevValue)
+	if hasPrev && prevValue != nil {
+		delta = bifs.BIF_minus_binary(currval, prevValue)
 	}
 	currec.PutCopy(stepper.outputFieldName, delta.Copy())
-
-	stepper.prevValue = currval.Copy()
-	stepper.hasPrev = true
 }
 
 func (stepper *tStepperDelta) clearPrevValue() {
-	stepper.prevValue = nil
-	stepper.hasPrev = true
+	stepper.prevValues.push(nil)
 }
 
-// shift is an alias for shift_lag
+// shift is an alias for shift_lag. The stepper name may be "shift_lag" for
+// the value from the previous record, or e.g. "shift_lag_7" for the value
+// from 7 records back; likewise "shift" and "shift_7".
 type tStepperShiftLag struct {
 	inputFieldName  string
 	outputFieldName string
-	prevValue       *mlrval.Mlrval
-	hasPrev         bool
+	prevValues      *tValueRing
+}
+
+func stepperShiftOwnsName(
+	stepperName string,
+) bool {
+	_, ok := parseStepperCount(stepperName, "shift")
+	return ok
+}
+
+func stepperShiftLagOwnsName(
+	stepperName string,
+) bool {
+	_, ok := parseStepperCount(stepperName, "shift_lag")
+	return ok
 }
 
 func stepperShiftInputFromName(
 	stepperName string,
 ) *tStepperInput {
+	if _, ok := parseStepperCount(stepperName, "shift"); !ok {
+		return nil
+	}
 	return &tStepperInput{
 		name: stepperName,
-		// numRecordsBackward is 0: shift caches the previous value in its own struct
+		// numRecordsBackward is 0: shift caches previous values in its own struct
 		// rather than reading from the window keeper's stored (already-emitted) records,
 		// which avoids a race condition when downstream transformers run concurrently.
 		numRecordsBackward: 0,
@@ -814,9 +995,12 @@ func stepperShiftInputFromName(
 func stepperShiftLagInputFromName(
 	stepperName string,
 ) *tStepperInput {
+	if _, ok := parseStepperCount(stepperName, "shift_lag"); !ok {
+		return nil
+	}
 	return &tStepperInput{
 		name: stepperName,
-		// numRecordsBackward is 0: shift_lag caches the previous value in its own struct
+		// numRecordsBackward is 0: shift_lag caches previous values in its own struct
 		// rather than reading from the window keeper's stored (already-emitted) records,
 		// which avoids a race condition when downstream transformers run concurrently.
 		numRecordsBackward: 0,
@@ -829,11 +1013,13 @@ func stepperShiftAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
+	count, _ := parseStepperCount(stepperInput.name, "shift")
 	return &tStepperShiftLag{
 		inputFieldName:  inputFieldName,
-		outputFieldName: inputFieldName + "_shift",
-	}
+		outputFieldName: inputFieldName + "_" + stepperInput.name,
+		prevValues:      newValueRing(count),
+	}, nil
 }
 
 func stepperShiftLagAlloc(
@@ -841,11 +1027,13 @@ func stepperShiftLagAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
+	count, _ := parseStepperCount(stepperInput.name, "shift_lag")
 	return &tStepperShiftLag{
 		inputFieldName:  inputFieldName,
-		outputFieldName: inputFieldName + "_shift_lag",
-	}
+		outputFieldName: inputFieldName + "_" + stepperInput.name,
+		prevValues:      newValueRing(count),
+	}, nil
 }
 
 func (stepper *tStepperShiftLag) process(
@@ -860,37 +1048,49 @@ func (stepper *tStepperShiftLag) process(
 
 	curval := currec.Get(stepper.inputFieldName)
 
-	if !stepper.hasPrev || stepper.prevValue == nil {
+	var newValue *mlrval.Mlrval = nil
+	if curval != nil {
+		newValue = curval.Copy()
+	}
+	prevValue, hasPrev := stepper.prevValues.push(newValue)
+
+	if !hasPrev || prevValue == nil {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
 	} else {
-		currec.PutCopy(stepper.outputFieldName, stepper.prevValue.Copy())
+		currec.PutCopy(stepper.outputFieldName, prevValue.Copy())
 	}
-
-	if curval != nil {
-		stepper.prevValue = curval.Copy()
-	} else {
-		stepper.prevValue = nil
-	}
-	stepper.hasPrev = true
 }
 
 func (stepper *tStepperShiftLag) clearPrevValue() {
-	stepper.prevValue = nil
-	stepper.hasPrev = true
+	stepper.prevValues.push(nil)
 }
 
+// The stepper name may be "shift_lead" for the value from the next record, or
+// e.g. "shift_lead_7" for the value from 7 records forward.
 type tStepperShiftLead struct {
-	inputFieldName  string
-	outputFieldName string
+	inputFieldName    string
+	outputFieldName   string
+	numRecordsForward int
+}
+
+func stepperShiftLeadOwnsName(
+	stepperName string,
+) bool {
+	_, ok := parseStepperCount(stepperName, "shift_lead")
+	return ok
 }
 
 func stepperShiftLeadInputFromName(
 	stepperName string,
 ) *tStepperInput {
+	count, ok := parseStepperCount(stepperName, "shift_lead")
+	if !ok {
+		return nil
+	}
 	return &tStepperInput{
 		name:               stepperName,
 		numRecordsBackward: 0,
-		numRecordsForward:  1,
+		numRecordsForward:  count,
 	}
 }
 
@@ -899,11 +1099,12 @@ func stepperShiftLeadAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	return &tStepperShiftLead{
-		inputFieldName:  inputFieldName,
-		outputFieldName: inputFieldName + "_shift_lead",
-	}
+		inputFieldName:    inputFieldName,
+		outputFieldName:   inputFieldName + "_" + stepperInput.name,
+		numRecordsForward: stepperInput.numRecordsForward,
+	}, nil
 }
 
 func (stepper *tStepperShiftLead) process(
@@ -916,7 +1117,7 @@ func (stepper *tStepperShiftLead) process(
 	currecAndContext := icur.(*types.RecordAndContext)
 	currec := currecAndContext.Record
 
-	inextrec := windowKeeper.Get(1)
+	inextrec := windowKeeper.Get(stepper.numRecordsForward)
 	if inextrec == nil {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
 		return
@@ -950,12 +1151,12 @@ func stepperFromFirstAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	return &tStepperFromFirst{
 		first:           nil,
 		inputFieldName:  inputFieldName,
 		outputFieldName: inputFieldName + "_from_first",
-	}
+	}, nil
 }
 
 func (stepper *tStepperFromFirst) process(
@@ -969,6 +1170,13 @@ func (stepper *tStepperFromFirst) process(
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
 
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		return
+	}
+
 	fromFirst := mlrval.FromInt(0)
 	if stepper.first == nil {
 		stepper.first = currval.Copy()
@@ -978,19 +1186,30 @@ func (stepper *tStepperFromFirst) process(
 	currec.PutCopy(stepper.outputFieldName, fromFirst)
 }
 
+// The stepper name may be "ratio" for ratio against the previous record, or
+// e.g. "ratio_7" for ratio against the record 7 records back.
 type tStepperRatio struct {
 	inputFieldName  string
 	outputFieldName string
-	prevValue       *mlrval.Mlrval
-	hasPrev         bool
+	prevValues      *tValueRing
+}
+
+func stepperRatioOwnsName(
+	stepperName string,
+) bool {
+	_, ok := parseStepperCount(stepperName, "ratio")
+	return ok
 }
 
 func stepperRatioInputFromName(
 	stepperName string,
 ) *tStepperInput {
+	if _, ok := parseStepperCount(stepperName, "ratio"); !ok {
+		return nil
+	}
 	return &tStepperInput{
 		name: stepperName,
-		// numRecordsBackward is 0: ratio caches the previous value in its own struct
+		// numRecordsBackward is 0: ratio caches previous values in its own struct
 		// rather than reading from the window keeper's stored (already-emitted) records,
 		// which avoids a race condition when downstream transformers run concurrently.
 		numRecordsBackward: 0,
@@ -1003,11 +1222,13 @@ func stepperRatioAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
+	count, _ := parseStepperCount(stepperInput.name, "ratio")
 	return &tStepperRatio{
 		inputFieldName:  inputFieldName,
-		outputFieldName: inputFieldName + "_ratio",
-	}
+		outputFieldName: inputFieldName + "_" + stepperInput.name,
+		prevValues:      newValueRing(count),
+	}, nil
 }
 
 func (stepper *tStepperRatio) process(
@@ -1021,26 +1242,30 @@ func (stepper *tStepperRatio) process(
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
 
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		stepper.prevValues.push(nil)
+		return
+	}
+
 	if currval.IsVoid() {
-		stepper.prevValue = nil
-		stepper.hasPrev = true
+		stepper.prevValues.push(nil)
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
 		return
 	}
 
+	prevValue, hasPrev := stepper.prevValues.push(currval.Copy())
 	ratio := mlrval.FromInt(1)
-	if stepper.hasPrev && stepper.prevValue != nil {
-		ratio = bifs.BIF_divide(currval, stepper.prevValue)
+	if hasPrev && prevValue != nil {
+		ratio = bifs.BIF_divide(currval, prevValue)
 	}
 	currec.PutCopy(stepper.outputFieldName, ratio.Copy())
-
-	stepper.prevValue = currval.Copy()
-	stepper.hasPrev = true
 }
 
 func (stepper *tStepperRatio) clearPrevValue() {
-	stepper.prevValue = nil
-	stepper.hasPrev = true
+	stepper.prevValues.push(nil)
 }
 
 type tStepperRprod struct {
@@ -1064,12 +1289,12 @@ func stepperRprodAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	return &tStepperRprod{
 		rprod:           mlrval.FromInt(1),
 		inputFieldName:  inputFieldName,
 		outputFieldName: inputFieldName + "_rprod",
-	}
+	}, nil
 }
 
 func (stepper *tStepperRprod) process(
@@ -1082,6 +1307,13 @@ func (stepper *tStepperRprod) process(
 	currecAndContext := icur.(*types.RecordAndContext)
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
+
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		return
+	}
 
 	if currval.IsVoid() {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
@@ -1112,12 +1344,12 @@ func stepperRsumAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	return &tStepperRsum{
 		rsum:            mlrval.FromInt(0),
 		inputFieldName:  inputFieldName,
 		outputFieldName: inputFieldName + "_rsum",
-	}
+	}, nil
 }
 
 func (stepper *tStepperRsum) process(
@@ -1130,6 +1362,13 @@ func (stepper *tStepperRsum) process(
 	currecAndContext := icur.(*types.RecordAndContext)
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
+
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		return
+	}
 
 	if currval.IsVoid() {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
@@ -1160,12 +1399,12 @@ func stepperCounterAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	return &tStepperCounter{
 		counter:         mlrval.FromInt(0),
 		inputFieldName:  inputFieldName,
 		outputFieldName: inputFieldName + "_counter",
-	}
+	}, nil
 }
 
 func (stepper *tStepperCounter) process(
@@ -1178,6 +1417,13 @@ func (stepper *tStepperCounter) process(
 	currecAndContext := icur.(*types.RecordAndContext)
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
+
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		return
+	}
 
 	if currval.IsVoid() {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
@@ -1213,7 +1459,7 @@ func stepperEWMAAlloc(
 	inputFieldName string,
 	stringAlphas []string,
 	ewmaSuffixes []string,
-) tStepper {
+) (tStepper, error) {
 
 	// We trust our caller has already checked len(stringAlphas) == len(ewmaSuffixes) in the CLI
 	// parser.
@@ -1234,12 +1480,8 @@ func stepperEWMAAlloc(
 
 		dalpha, ok := lib.TryFloatFromString(stringAlpha)
 		if !ok {
-			fmt.Fprintf(
-				os.Stderr,
-				"mlr step: could not parse \"%s\" as floating-point EWMA coefficient.\n",
-				stringAlpha,
-			)
-			os.Exit(1)
+			return nil, cli.VerbErrorf(verbNameStep,
+				"could not parse \"%s\" as floating-point EWMA coefficient.", stringAlpha)
 		}
 		alphas[i] = mlrval.FromFloat(dalpha)
 		oneMinusAlphas[i] = mlrval.FromFloat(1.0 - dalpha)
@@ -1254,7 +1496,7 @@ func stepperEWMAAlloc(
 		inputFieldName:   inputFieldName,
 		outputFieldNames: outputFieldNames,
 		havePrevs:        false,
-	}
+	}, nil
 }
 
 func (stepper *tStepperEWMA) process(
@@ -1267,6 +1509,13 @@ func (stepper *tStepperEWMA) process(
 	currecAndContext := icur.(*types.RecordAndContext)
 	currec := currecAndContext.Record
 	currval := currec.Get(stepper.inputFieldName)
+
+	// The record at the window center may lack the field, e.g. when this
+	// stepper is combined with a forward-window stepper such as shift_lead,
+	// over heterogeneous data.
+	if currval == nil {
+		return
+	}
 
 	if !stepper.havePrevs {
 		for i := range stepper.alphas {
@@ -1300,6 +1549,15 @@ func stepperSlwintOwnsPrefix(
 	return strings.HasPrefix(stepperName, "slwin")
 }
 
+// stepperNameHasNegativeSlwin detects slwin stepper names whose
+// num-backward/num-forward parsed but were negative, so the CLI parser can
+// give a more specific error than "stepper not found".
+func stepperNameHasNegativeSlwin(stepperName string) bool {
+	var numRecordsBackward, numRecordsForward int
+	n, err := fmt.Sscanf(stepperName, "slwin_%d_%d", &numRecordsBackward, &numRecordsForward)
+	return n == 2 && err == nil && (numRecordsBackward < 0 || numRecordsForward < 0)
+}
+
 func stepperSlwinInputFromName(
 	stepperName string,
 ) *tStepperInput {
@@ -1307,13 +1565,9 @@ func stepperSlwinInputFromName(
 	n, err := fmt.Sscanf(stepperName, "slwin_%d_%d", &numRecordsBackward, &numRecordsForward)
 	if n == 2 && err == nil {
 		if numRecordsBackward < 0 || numRecordsForward < 0 {
-			fmt.Fprintf(
-				os.Stderr,
-				"mlr %s: stepper needed non-negative num-backward & num-forward in %s.\n",
-				verbNameStep,
-				stepperName,
-			)
-			os.Exit(1)
+			// The CLI parser reports the specific negative-parameter error;
+			// see stepperNameHasNegativeSlwin.
+			return nil
 		}
 		return &tStepperInput{
 			name:               stepperName,
@@ -1330,7 +1584,7 @@ func stepperSlwinAlloc(
 	inputFieldName string,
 	_unused1 []string,
 	_unused2 []string,
-) tStepper {
+) (tStepper, error) {
 	nb := stepperInput.numRecordsBackward
 	nf := stepperInput.numRecordsForward
 	return &tStepperSlwin{
@@ -1338,7 +1592,7 @@ func stepperSlwinAlloc(
 		outputFieldName:    fmt.Sprintf("%s_%d_%d", inputFieldName, nb, nf),
 		numRecordsBackward: nb,
 		numRecordsForward:  nf,
-	}
+	}, nil
 }
 
 func (stepper *tStepperSlwin) process(
@@ -1354,7 +1608,7 @@ func (stepper *tStepperSlwin) process(
 		rac := irac.(*types.RecordAndContext)
 		rec := rac.Record
 		val := rec.Get(stepper.inputFieldName)
-		if val.IsVoid() {
+		if val == nil || val.IsVoid() {
 			continue
 		}
 		sum = bifs.BIF_plus_binary(sum, val)

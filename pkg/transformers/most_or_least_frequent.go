@@ -217,13 +217,13 @@ func (tr *TransformerMostOrLeastFrequent) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
 		if !ok {
-			return
+			return nil
 		}
 
 		iCount, ok := tr.countsByGroup.GetWithCheck(groupingKey)
@@ -259,13 +259,13 @@ func (tr *TransformerMostOrLeastFrequent) Transform(
 		// Go sort API: for ascending sort, return true if element i < element j.
 		if tr.descending {
 
-			sort.Slice(sortPairs, func(i, j int) bool {
+			sort.SliceStable(sortPairs, func(i, j int) bool {
 				return sortPairs[i].count > sortPairs[j].count
 			})
 
 		} else {
 
-			sort.Slice(sortPairs, func(i, j int) bool {
+			sort.SliceStable(sortPairs, func(i, j int) bool {
 				return sortPairs[i].count < sortPairs[j].count
 			})
 
@@ -291,4 +291,5 @@ func (tr *TransformerMostOrLeastFrequent) Transform(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // End-of-stream marker
 	}
+	return nil
 }

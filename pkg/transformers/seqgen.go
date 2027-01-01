@@ -130,6 +130,9 @@ type TransformerSeqgen struct {
 	step           *mlrval.Mlrval
 	doneComparator bifs.BinaryFunc
 	mdone          *mlrval.Mlrval
+	// With a zero step (allowed only when start == stop) the counter never
+	// moves, so the sequence is the single value start.
+	singleValue bool
 }
 
 func NewTransformerSeqgen(
@@ -142,6 +145,7 @@ func NewTransformerSeqgen(
 	stop := mlrval.FromInferredType(stopString)
 	step := mlrval.FromInferredType(stepString)
 	var doneComparator bifs.BinaryFunc
+	singleValue := false
 
 	fstart, startIsNumeric := start.GetNumericToFloatValue()
 	if !startIsNumeric {
@@ -164,7 +168,8 @@ func NewTransformerSeqgen(
 		doneComparator = bifs.BIF_less_than
 	} else {
 		if fstart == fstop {
-			doneComparator = bifs.BIF_equals
+			doneComparator = bifs.BIF_not_equals
+			singleValue = true
 		} else {
 			return nil, fmt.Errorf("mlr seqgen: step must not be zero unless start == stop")
 		}
@@ -177,40 +182,36 @@ func NewTransformerSeqgen(
 		step:           step,
 		doneComparator: doneComparator,
 		mdone:          mlrval.FALSE,
+		singleValue:    singleValue,
 	}, nil
 }
 
+// Transform satisfies RecordTransformer. In normal operation seqgen is
+// driven via ProduceStream (see StreamingProducer) instead, since
+// ChainTransformer special-cases any transformer implementing that
+// interface. This is kept as a correct, if non-streaming, fallback.
 func (tr *TransformerSeqgen) Transform(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		// Discard upstream records; generate output only when upstream is done.
-		return
+		return nil
 	}
 
 	counter := tr.start
 	context := types.NewNilContext()
 	context.UpdateForStartOfFile("seqgen")
 
-	keepGoing := true
 	for {
-
-		// See ChainTransformer. If a downstream transformer is discarding all
-		// further input -- e.g. head -n 10 -- and if no interverning
-		// transformer is interested either, then we should break out of our
-		// for loop.  This way 'mlr seqgen --stop 1000000000 then head -n 10'
-		// finishes quickly.
 		select {
 		case b := <-inputDownstreamDoneChannel:
 			outputDownstreamDoneChannel <- b
-			keepGoing = false
+			*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(context))
+			return nil
 		default:
-		}
-		if !keepGoing {
-			break
 		}
 
 		tr.mdone = tr.doneComparator(counter, tr.stop)
@@ -227,8 +228,86 @@ func (tr *TransformerSeqgen) Transform(
 		outrecAndContext := types.NewRecordAndContext(outrec, context)
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, outrecAndContext)
 
-		counter = bifs.BIF_plus_binary(counter, tr.step)
+		if tr.singleValue {
+			break
+		}
+		nextCounter := bifs.BIF_plus_binary(counter, tr.step)
+		advanced, _ := tr.doneComparator(nextCounter, counter).GetBoolValue()
+		if !advanced {
+			break
+		}
+		counter = nextCounter
 	}
 
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewEndOfStreamMarker(context))
+	return nil
+}
+
+// ProduceStream implements StreamingProducer. Unlike Transform, which must
+// return its entire output in one shot -- unusable for a NoInput verb like
+// seqgen, since nothing downstream can run until that single return happens
+// -- this writes bounded batches directly to outputRecordChannel, checking
+// inputDownstreamDoneChannel between batches. This is what lets 'mlr seqgen
+// --stop 1000000000 then head -n 10' finish quickly instead of generating
+// (and OOMing on) the entire sequence before head ever sees a record.
+// Mirrors pkg/input/pseudo_reader_gen.go, which solves the same problem for
+// 'mlr --from gen'.
+func (tr *TransformerSeqgen) ProduceStream(
+	outputRecordChannel chan<- []*types.RecordAndContext,
+	inputDownstreamDoneChannel <-chan bool,
+	outputDownstreamDoneChannel chan<- bool,
+) {
+	counter := tr.start
+	context := types.NewNilContext()
+	context.UpdateForStartOfFile("seqgen")
+
+	recordsPerBatch := int64(cli.DEFAULT_RECORDS_PER_BATCH)
+	batch := make([]*types.RecordAndContext, 0, recordsPerBatch)
+
+	for {
+		tr.mdone = tr.doneComparator(counter, tr.stop)
+		done, _ := tr.mdone.GetBoolValue()
+		if done {
+			break
+		}
+
+		outrec := mlrval.NewMlrmapAsRecord()
+		outrec.PutCopy(tr.fieldName, counter)
+
+		context.UpdateForInputRecord()
+		batch = append(batch, types.NewRecordAndContext(outrec, context))
+
+		if tr.singleValue {
+			break
+		}
+		nextCounter := bifs.BIF_plus_binary(counter, tr.step)
+		advanced, _ := tr.doneComparator(nextCounter, counter).GetBoolValue()
+		if !advanced {
+			break
+		}
+		counter = nextCounter
+
+		if int64(len(batch)) >= recordsPerBatch {
+			outputRecordChannel <- batch
+			batch = make([]*types.RecordAndContext, 0, recordsPerBatch)
+
+			// See if downstream transformers will be ignoring further data
+			// (e.g. mlr head -n 10). If so, stop generating. Checked only
+			// between batches to avoid goroutine-scheduler thrash. Even
+			// though downstream won't use any more real records, it still
+			// needs the end-of-stream marker to know to stop reading and
+			// drain cleanly -- so that's sent below rather than returning
+			// directly from here.
+			select {
+			case b := <-inputDownstreamDoneChannel:
+				outputDownstreamDoneChannel <- b
+				outputRecordChannel <- []*types.RecordAndContext{types.NewEndOfStreamMarker(context)}
+				return
+			default:
+			}
+		}
+	}
+
+	batch = append(batch, types.NewEndOfStreamMarker(context))
+	outputRecordChannel <- batch
 }

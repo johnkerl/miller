@@ -1,0 +1,1 @@
+mlr --ijson --ojson stats2 -a cov,linreg-ols -f x,y test/input/json-null-values.json

@@ -1,0 +1,11 @@
+# Not all records have the field a.
+begin {
+  @as = [];
+}
+@as = append(@as, $a);
+print [$a, $i];
+print [$i, {"a": $a}, [$a]];
+print flatten({"as": [$a, $i]}, ".");
+end {
+  emit @as;
+}

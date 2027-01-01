@@ -31,7 +31,7 @@
        insertion-ordered hash map.  This encompasses a variety of data
        formats, including but not limited to the familiar CSV, TSV, and JSON.
        (Miller can handle positionally-indexed data as a special case.) This
-       manpage documents mlr 6.20.2-dev.
+       manpage documents mlr 6.25.0-dev.
 
 1mEXAMPLES0m
        mlr --icsv --opprint cat example.csv
@@ -203,15 +203,16 @@
        for all things with "map" in their names.
 
 1mVERB LIST0m
-       altkv bar bootstrap case cat check clean-whitespace count-distinct count
-       count-similar cut decimate describe fill-down fill-empty filter flatten
-       format-values fraction gap grep group-by group-like gsub having-fields head
-       histogram json-parse json-stringify join label latin1-to-utf8 least-frequent
-       merge-fields most-frequent nest nothing put rank regularize
-       remove-empty-columns rename reorder repeat reshape sample sec2gmtdate sec2gmt
-       seqgen shuffle skip-trivial-records sort sort-within-records sparkline
-       sparsify split ssub stats1 stats2 step sub summary surv tac tail tee template
-       top utf8-to-latin1 unflatten uniq unspace unsparsify
+       altkv bar bootstrap bootstrap-ci case cat check clean-whitespace
+       count-distinct count count-similar cut decimate describe fill-down fill-empty
+       filter flatten format-values fraction gap grep group-by group-like gsub
+       having-fields head histogram json-parse json-stringify join label
+       latin1-to-utf8 least-frequent merge-fields most-frequent nest nothing put rank
+       regularize remove-empty-columns rename reorder repeat reshape sample
+       sec2gmtdate sec2gmt seqgen shuffle skip-trivial-records sort
+       sort-within-records sparkline sparsify split ssub stats1 stats2 step sub
+       summary surv tac tail tee template top utf8-to-latin1 unflatten uniq unspace
+       unsparsify
 
 1mFUNCTION LIST0m
        abs acos acosh antimode any append apply arrayify asin asinh asserting_absent
@@ -221,9 +222,9 @@
        asserting_not_empty asserting_not_map asserting_not_null asserting_null
        asserting_numeric asserting_present asserting_string atan atan2 atanh
        base64_decode base64_encode bitcount boolean bytes capitalize cbrt ceil
-       clean_whitespace collapse_whitespace concat contains cos cosh count depth
-       dhms2fsec dhms2sec distinct_count erf erfc every exec exp expm1 flatten float
-       floor fmtifnum fmtnum fold format fsec2dhms fsec2hms get_keys get_values
+       clean_whitespace collapse_whitespace concat contains cos cosh count datediff
+       depth dhms2fsec dhms2sec distinct_count erf erfc every exec exp expm1 flatten
+       float floor fmtifnum fmtnum fold format fsec2dhms fsec2hms get_keys get_values
        gmt2localtime gmt2nsec gmt2sec gssub gsub haskey hasvalue hex_decode
        hex_encode hexfmt hms2fsec hms2sec hostname index int invqnorm is_absent
        is_array is_bool is_boolean is_bytes is_empty is_empty_map is_error is_float
@@ -292,8 +293,8 @@
        Examples:
 
            mlr --prepipe gunzip
-           mlr --prepipe zcat -cf
-           mlr --prepipe xz -cd
+           mlr --prepipe 'zcat -cf'
+           mlr --prepipe 'xz -cd'
            mlr --prepipe cat
 
        Note that this feature is quite general and is not limited to decompression
@@ -338,9 +339,11 @@
 
        --allow-ragged-csv-input or --ragged or --allow-ragged-tsv-input
                                 If a data line has fewer fields than the header line,
-                                fill remaining keys with empty string. If a data line
-                                has more fields than the header line, use integer
-                                field labels as in the implicit-header case.
+                                fill remaining keys with empty string -- except for
+                                CSV, where the remaining keys are left absent: use
+                                `mlr unsparsify --from-header` to fill them. If a
+                                data line has more fields than the header line, use
+                                integer field labels as in the implicit-header case.
        --csv-trim-leading-space Trims leading spaces in CSV data. Use this for data
                                 like '"foo", "bar' which is non-RFC-4180 compliant,
                                 but common.
@@ -393,6 +396,8 @@
        are overridden in all cases by setting output format to `format2`.
 
        --asv or --asvlite       Use ASV format for input and output data.
+       --box                    Use Unicode box-drawing tabular format for input and
+                                output data.
        --csv or -c or --c2c     Use CSV format for input and output data.
        --csvlite                Use CSV-lite format for input and output data.
        --dcf                    Use Debian control file (DCF) format for input and
@@ -404,6 +409,8 @@
        --gen-step               Specify step value for --igen. Defaults to 1.
        --gen-stop               Specify stop value for --igen. Defaults to 100.
        --iasv or --iasvlite     Use ASV format for input data.
+       --ibox                   Use Unicode box-drawing tabular format for input
+                                data.
        --icsv                   Use CSV format for input data.
        --icsvlite               Use CSV-lite format for input data.
        --idcf                   Use Debian control file (DCF) format for input data.
@@ -419,6 +426,7 @@
        --io {format name}       Use format name for input and output data. For
                                 example: `--io csv` is the same as `--csv`.
        --ipprint                Use PPRINT format for input data.
+       --irecutils              Use GNU recutils (.rec) format for input data.
        --itsv                   Use TSV format for input data.
        --itsvlite               Use TSV-lite format for input data.
        --iusv or --iusvlite     Use USV format for input data.
@@ -430,6 +438,8 @@
                                 data.
        --nidx or --n2n          Use NIDX format for input and output data.
        --oasv or --oasvlite     Use ASV format for output data.
+       --obox                   Use Unicode box-drawing tabular format for output
+                                data.
        --ocsv                   Use CSV format for output data.
        --ocsvlite               Use CSV-lite format for output data.
        --odcf                   Use Debian control file (DCF) format for output data.
@@ -439,12 +449,17 @@
        --omd or --omarkdown     Use markdown-tabular format for output data.
        --onidx                  Use NIDX format for output data.
        --opprint                Use PPRINT format for output data.
+       --orecutils              Use GNU recutils (.rec) format for output data.
        --otsv                   Use TSV format for output data.
        --otsvlite               Use TSV-lite format for output data.
        --ousv or --ousvlite     Use USV format for output data.
        --oxtab                  Use XTAB format for output data.
        --oyaml                  Use YAML format for output data.
        --pprint or --p2p        Use PPRINT format for input and output data.
+       --recutils               Use GNU recutils (.rec) format for input and output
+                                data.
+       --recutils-arrays        Read repeated field names within a recutils record as
+                                an array of values in input order.
        --tsv or -t or --t2t     Use TSV format for input and output data.
        --tsvlite                Use TSV-lite format for input and output data.
        --usv or --usvlite       Use USV format for input and output data.
@@ -457,7 +472,7 @@
                                 csv` is the same as `--ocsv`.
 
 1mFLATTEN-UNFLATTEN FLAGS0m
-       These flags control how Miller converts record values which are maps or arrays, when input is JSON and output is non-JSON (flattening) or input is non-JSON and output is JSON (unflattening).
+       These flags control how Miller converts record values which are maps or arrays, when input is JSON/YAML and output is not (flattening) or input is not JSON/YAML and output is JSON/YAML (unflattening).
 
        See the flatten/unflatten doc page https://miller.readthedocs.io/en/latest/flatten-unflatten for more information.
 
@@ -465,21 +480,23 @@
                                 Separator for flattening multi-level JSON keys, e.g.
                                 `{"a":{"b":3}}` becomes `a:b => 3` for non-JSON
                                 formats. Defaults to `.`.
-       --no-auto-flatten        When output is non-JSON, suppress the default
+       --no-auto-flatten        When output is not JSON or YAML, suppress the default
                                 auto-flatten behavior. Default: if `$y = [7,8,9]`
                                 then this flattens to `y.1=7,y.2=8,y.3=9`, and
                                 similarly for maps. With `--no-auto-flatten`, instead
                                 we get `$y=[1, 2, 3]`.
-       --no-auto-unflatten      When input is non-JSON and output is JSON, suppress
-                                the default auto-unflatten behavior. Default: if the
-                                input has `y.1=7,y.2=8,y.3=9` then this unflattens to
-                                `$y=[7,8,9]`. With `--no-auto-flatten`, instead we
-                                get `${y.1}=7,${y.2}=8,${y.3}=9`.
+       --no-auto-unflatten      When input is not JSON or YAML and output is JSON or
+                                YAML, suppress the default auto-unflatten behavior.
+                                Default: if the input has `y.1=7,y.2=8,y.3=9` then
+                                this unflattens to `$y=[7,8,9]`. With
+                                `--no-auto-flatten`, instead we get
+                                `${y.1}=7,${y.2}=8,${y.3}=9`.
 
 1mFORMAT-CONVERSION KEYSTROKE-SAVER FLAGS0m
        As keystroke-savers for format-conversion you may use the following.
        The letters c, t, j, l, d, n, x, p, m, and y refer to formats CSV, TSV, JSON, JSON Lines,
        DKVP, NIDX, XTAB, PPRINT, markdown, and YAML, respectively. DCF is also supported (use --dcf for DCF in and out).
+       GNU recutils is also supported (use --recutils for recutils in and out).
 
        | In\out   | CSV      | TSV      | JSON     | JSONL | DKVP  | NIDX  | XTAB  | PPRINT | Markdown | YAML   |
        +----------+----------+----------+----------+-------+-------+-------+-------+--------+----------+--------+
@@ -553,13 +570,20 @@
        --md-aligned or --markdown-aligned
                                 Use markdown-tabular format for input and output
                                 data, with left-justified and padded columns. Implies
-                                --md, so you do not need to also pass --md.
+                                --md, so you do not need to also pass --md. Since
+                                this sets both input and output format, it will
+                                refuse to run if an earlier flag already chose a
+                                different input or output format (e.g. --d2m); use
+                                --omd-aligned instead if you only want aligned
+                                markdown OUTPUT.
        --omd-aligned or --omarkdown-aligned
                                 For markdown-tabular output, left-justify cells and
                                 pad each column to a uniform width, making the raw
                                 markdown source easier to read and maintain. (The
                                 rendered table is unaffected.) Implies --omd, so you
-                                do not need to also pass --omd.
+                                do not need to also pass --omd. Unlike --md-aligned,
+                                this does not touch the input format, so it composes
+                                safely with e.g. --d2m regardless of flag order.
 
 1mMISCELLANEOUS FLAGS0m
        These are flags which don't fit into any other category.
@@ -645,14 +669,15 @@
        --no-hash-records        See --hash-records.
        --no-shell               Disable Miller's ability to run external commands:
                                 the DSL `system` and `exec` functions, piped
-                                redirects such as `tee | "command"`, and
-                                `--prepipe`/`--prepipex` all fail cleanly instead of
-                                executing. Equivalent to setting the `MLR_NO_SHELL`
-                                environment variable to a truthy value. Intended for
-                                running agent-constructed command lines (e.g. via
-                                `mlr mcp`) without also granting arbitrary command
-                                execution. Once disabled, shell-outs cannot be
-                                re-enabled for the rest of the process.
+                                redirects such as `tee | "command"`,
+                                `--prepipe`/`--prepipex`, and the `regtest` terminal
+                                all fail cleanly instead of executing. Equivalent to
+                                setting the `MLR_NO_SHELL` environment variable to a
+                                truthy value. Intended for running agent-constructed
+                                command lines (e.g. via `mlr mcp`) without also
+                                granting arbitrary command execution. Once disabled,
+                                shell-outs cannot be re-enabled for the rest of the
+                                process.
        --norc                   Do not load a .mlrrc file.
        --nr-progress-mod {m}    With m a positive integer: print filename and record
                                 count to os.Stderr every m input records.
@@ -664,6 +689,11 @@
        --ofmte {n}              Use --ofmte 6 as shorthand for --ofmt %.6e, etc.
        --ofmtf {n}              Use --ofmtf 6 as shorthand for --ofmt %.6f, etc.
        --ofmtg {n}              Use --ofmtg 6 as shorthand for --ofmt %.6g, etc.
+       --profile or -P {name}   Apply the settings from the [name] section of your
+                                .mlrrc file, after any global (pre-section) settings.
+                                It's an error if no such section exists in any .mlrrc
+                                file processed. For more information please see
+                                https://miller.readthedocs.io/en/latest/customization/.
        --records-per-batch {n}  This is an internal parameter for maximum number of
                                 records in a batch size. Normally this does not need
                                 to be modified, except when input is from `tail -f`.
@@ -775,6 +805,10 @@
        --pass-color             Specify the color (see `--list-color-codes` and
                                 `--list-color-names`) for passing cases in `mlr
                                 regtest`.
+       --pass-terminal-escapes  Leave ESC/BEL and other C0 controls in record
+                                keys/values intact when writing to a TTY. By default
+                                Miller caret-escapes them (like `cat -v`) so
+                                untrusted field data cannot drive the terminal.
        --value-color            Specify the color (see `--list-color-codes` and
                                 `--list-color-names`) for record values.
 
@@ -902,6 +936,7 @@
        * Default separators by format:
 
                Format   FS     PS     RS
+               box      " "    N/A    "\n"
                csv      ","    N/A    "\n"
                csvlite  ","    N/A    "\n"
                dcf      N/A    N/A    N/A
@@ -912,6 +947,7 @@
                markdown " "    N/A    "\n"
                nidx     " "    N/A    "\n"
                pprint   " "    N/A    "\n"
+               recutils N/A    N/A    N/A
                tsv      "     "    N/A    "\n"
                xtab     "\n"   " "    "\n\n"
                yaml     N/A    N/A    N/A
@@ -1037,6 +1073,31 @@
                  be non-negative.
        -h|--help Show this message.
 
+   1mbootstrap-ci0m
+       Usage: mlr bootstrap-ci [options]
+       Computes bootstrap confidence intervals for statistics of given fields,
+       accumulated across the input record stream: values are resampled with
+       replacement many times, the statistic is computed on each resample, and the
+       confidence interval is taken from percentiles of the resampled statistics.
+       For each value field and statistic, outputs the full-data statistic in
+       {field}_{stat}, along with confidence-interval endpoints in {field}_{stat}_lo
+       and {field}_{stat}_hi. Use mlr --seed for reproducible results.
+       See also mlr bootstrap and mlr stats1.
+       Options:
+       -a {mean,...} Names of statistics to bootstrap: one or more of the listed
+                     values, as in mlr stats1 -a. Also accepts median (same as p50) and
+                     percentiles p{n} for n in 0..100. Defaults to mean.
+       -f {a,b,c}    Value-field names on which to compute statistics. Required.
+       -g {d,e,f}    Optional group-by-field names.
+       -n {n}        Number of bootstrap resamples. Must be positive. Defaults to 1000.
+       -c {level}    Confidence level, strictly between 0 and 1. Defaults to 0.95.
+       -i            Use interpolated percentiles, like R's type=7, for percentile
+                     statistics as well as for the confidence-interval endpoints;
+                     default like type=1.
+       -h|--help     Show this message.
+       Example: mlr --seed 12345 bootstrap-ci -f x,y
+       Example: mlr --seed 12345 bootstrap-ci -a mean,median -f x -g shape -n 5000 -c 0.99
+
    1mcase0m
        Usage: mlr case [options]
        Uppercases strings in record keys and/or values.
@@ -1054,13 +1115,17 @@
        Usage: mlr cat [options]
        Passes input records directly to output. Most useful for format conversion.
        Options:
-       -n         Prepend field "n" to each record with record-counter starting at 1.
-       -N {name}  Prepend field {name} to each record with record-counter starting at
-                  1.
-       -g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
-       --filename Prepend current filename to each record.
-       --filenum  Prepend current filenum (1-up) to each record.
-       -h|--help  Show this message.
+       -n          Prepend field "n" to each record with record-counter starting at 1.
+       -N {name}   Prepend field {name} to each record with record-counter starting at
+                   1.
+       --start {n} First record to number (default 1).
+       --step {n}  Number every {n}th record from --start (default 1). Other records
+                   get an empty counter field.
+       -g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+       --filename  Prepend current filename to each record.
+       --filenum   Prepend current filenum (1-up) to each record.
+       -h|--help   Show this message.
+       --start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 
    1mcheck0m
        Usage: mlr check [options]
@@ -1071,6 +1136,8 @@
        * Data are parseable
        * If any key is the empty string
        Options:
+       -n {n}    Maximum number of input parse errors to report before stopping.
+                 Default 1 (stop on first error). Use 0 to report all errors.
        -h|--help Show this message.
 
    1mclean-whitespace0m
@@ -1197,6 +1264,8 @@
                            absent, or has the empty-string value. With -a, a field is
                            'missing' only if it is absent.
        -f {a,b,c}          Field names for fill-down.
+       -g {a,b,c}          Fill independently within each group. Records missing any
+                           group-by field pass through unchanged.
        -h|--help           Show this message.
 
    1mfill-empty0m
@@ -1508,10 +1577,20 @@
        --rp {text}                          Additional prefix for non-join output field
                                             names from the right file(s). Applies to
                                             paired and unpaired output records.
+       --rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                            file, in command-line order. The last
+                                            prefix is used for any remaining files.
        --np                                 Do not emit paired records.
        --ul                                 Emit unpaired records from the left file.
        --ur                                 Emit unpaired records from the right
                                             file(s).
+       --ignore-empty                       Treat records with empty-string values in
+                                            any join-field as if that join-field were
+                                            absent, on both the left and right files.
+                                            Such records are never paired -- not even
+                                            with one another -- and are treated as
+                                            unpaired, subject to --np/--ul/--ur as
+                                            usual.
        -s|--sorted-input                    Require sorted input: records must be
                                             sorted lexically by their join-field names,
                                             else not all records will be paired. The
@@ -1668,9 +1747,11 @@
        --across-fields      Explode/implode across fields. One of --across-records or
                             --across-fields is required.
        -f {field name}      Required field name to operate on.
-       -r {field names}     Like -f but treat arguments as a regular expression. Match
-                            all field names and operate on each in record order.
-                            Example: -r '^[xy]$'.
+       -r {field names}     Regular expression for field names. With --explode, operate
+                            on each match. With --implode --values --across-fields,
+                            join nonempty matching values in record order.
+       -o {field name}      Output field for --implode --values --across-fields -r.
+                            Defaults to the pattern text.
        --nested-fs {string} Field separator for nested values. Defaults to ";".
        --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
        --evar {string}      Shorthand for --explode --values --across-records
@@ -1829,7 +1910,7 @@
        -h|--help  Show this message.
        Example: mlr rank -f x data/rank-example.csv
        Example: mlr rank -f x -g g data/rank-example.csv
-       Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+       Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 
    1mregularize0m
        Usage: mlr regularize [options]
@@ -1947,6 +2028,16 @@
                                             wide-to-long reshape. Requires -i or -r.
        -s {key-field name,value-field name} Key-field and value-field names for
                                             long-to-wide reshape.
+       -S                                   Sort the newly-created wide-field keys for
+                                            long-to-wide reshape (-s). Lexically
+                                            ascending by default; use -n for natural
+                                            ordering. Without -S, new fields appear in
+                                            order of first occurrence. Other
+                                            (non-pivoted) fields keep their input
+                                            order.
+       -n                                   With -S, sort the new wide-field keys
+                                            naturally (e.g. 2 before 12) rather than
+                                            lexically.
        -h|--help                            Show this message.
 
        Examples:
@@ -2131,6 +2222,8 @@
        Usage: mlr split [options] {filename}
        Options:
        -n {n}       Cap output file sizes at N records.
+       -b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+                    KB, MB, GB, KiB, MiB, or GiB.
        -m {m}       Produce M files, round-robining records among them.
        -g {a,b,c}   Write separate files with records having distinct values for the
                     specified field names.
@@ -2143,7 +2236,10 @@
        -e           Do NOT URL-escape names of output files.
        -j {J}       String used to join filename parts. Default "_".
        -h|--help    Show this message.
-       Exactly one of -m, -n, or -g must be supplied.
+       Exactly one of -m, -n, -b, or -g must be supplied.
+       -b keeps records intact and stops with an error if a record and its header
+       cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+       nidx, and jsonl output and cannot be combined with -a.
        Any of the output-format command-line flags (see mlr -h). For example, using
          mlr --icsv --from myfile.csv split --ojson -n 1000
        the input is CSV, but the output files are JSON.
@@ -2152,6 +2248,9 @@
 
        100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
          mlr --csv --from myfile.csv split -n 10000
+
+       CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+         mlr --csv --from myfile.csv split -b 1GB
 
        10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
          mlr --csv --from myfile.csv split -m 10
@@ -2214,6 +2313,12 @@
                           case please avoid pprint-format output since end of input
                           stream will never be seen. Likewise, if input is coming from
                           `tail -f` be sure to use `--records-per-batch 1`.
+       -w {n}             Sliding-window mode: compute statistics over a trailing
+                          window of up to n records (including the current one), rather
+                          than over the whole record stream. Windows are kept per group
+                          when -g is used. One output record is emitted per input
+                          record, with the windowed statistics appended to it. Not
+                          compatible with -s.
        -S                 No-op flag for backward compatibility with Miller 5.
        -F                 No-op flag for backward compatibility with Miller 5.
        -h|--help          Show this message.
@@ -2240,6 +2345,9 @@
        Example: mlr stats1 -a min,p10,p50,p90,max -f value -g size,shape
        Example: mlr stats1 -a count,mode -f size
        Example: mlr stats1 -a count,mode -f size -g shape
+       Example: mlr stats1 -a mean,min,max -f quantity -g name -w 7
+               This emits one output record per input record, with sliding-window
+                statistics over the last up-to-7 records for each name.
        Example: mlr stats1 -a count,mode --fr '^[a-h].*$' --gr '^k.*$'
                This computes count and mode statistics on all field names beginning
                 with a through h, grouped by all field names starting with k.
@@ -2316,15 +2424,15 @@
 
        Names of steppers for -a, comma-separated, one or more of:
          counter    Count instances of field(s) between successive records
-         delta      Compute differences in field(s) between successive records
+         delta      Compute differences in field(s) between successive records. Use delta or equivalently delta_1 for the previous record, or delta_{n} for n records back.
          ewma       Exponentially weighted moving average over successive records
          from-first Compute differences in field(s) from first record
-         ratio      Compute ratios in field(s) between successive records
+         ratio      Compute ratios in field(s) between successive records. Use ratio or equivalently ratio_1 for the previous record, or ratio_{n} for n records back.
          rprod      Compute running products of field(s) between successive records
          rsum       Compute running sums of field(s) between successive records
-         shift      Alias for shift_lag
-         shift_lag  Include value(s) in field(s) from the previous record, if any
-         shift_lead Include value(s) in field(s) from the next record, if any
+         shift      Alias for shift_lag. Use shift or equivalently shift_1 for the previous record, or shift_{n} for n records back.
+         shift_lag  Include value(s) in field(s) from the previous record, if any. Use shift_lag or equivalently shift_lag_1 for the previous record, or shift_lag_{n} for n records back.
+         shift_lead Include value(s) in field(s) from the next record, if any. Use shift_lead or equivalently shift_lead_1 for the next record, or shift_lead_{n} for n records forward.
          slwin      Sliding-window averages over m records back and n forward. E.g. slwin_7_2 for 7 back and 2 forward.
 
        Examples:
@@ -2334,6 +2442,12 @@
          mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y
          mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y -g group_name
          mlr step -a slwin_9_0,slwin_0_9 -f x
+         mlr step -a shift_lag_12 -f sales
+
+       The shift, shift_lag, shift_lead, delta, and ratio steppers accept an
+       optional trailing count: shift_lag_{n} refers n records back, and
+       shift_lead_{n} refers n records forward. The plain forms are equivalent
+       to a count of 1: e.g. shift_lag is the same as shift_lag_1.
 
        Please see https://miller.readthedocs.io/en/latest/reference-verbs.html#filter or
        https://en.wikipedia.org/wiki/Moving_average#Exponential_moving_average
@@ -2531,10 +2645,26 @@
                                    empty string.
        -f {a,b,c}                  Specify field names to be operated on; others are
                                    not modified and operation is streaming.
+       --from-header               Operate on the field names from the header line of
+                                   the current input file; others are not modified and
+                                   operation is streaming. Use this with --ragged to
+                                   fill in the trailing fields of data lines which are
+                                   shorter than the header line. Applies to CSV, TSV,
+                                   CSV-lite, PPRINT, and markdown input, and does
+                                   nothing for input formats without a header line. Can
+                                   be used with -f.
+       --only-header               Stream records with exactly the fields in each input
+                                   header, in header order. Fill missing fields and
+                                   discard extra fields. Uses the reader's field names,
+                                   including implicit headers. Has no effect on formats
+                                   without headers. Incompatible with -f.
        -h|--help                   Show this message.
        Example: if the input is two records, one being 'a=1,b=2' and the other
        being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
        'a=,b=3,c=4'.
+       Example: if the CSV input has header line 'a,b,c' and data lines '1,2' and
+       '4,5,6', then 'mlr --csv --ragged unsparsify --from-header' gives 'a,b,c',
+       '1,2,', and '4,5,6'.
 
 1mFUNCTIONS FOR FILTER/PUT0m
    1mabs0m
@@ -2712,6 +2842,16 @@
        count([7,8,9]) is 3
        count({"a":7,"b":8,"c":9}) is 3
 
+   1mdatediff0m
+        (class=time #args=3) Computes the difference between two dates, like the spreadsheet DATEDIF function. The first two arguments are int/float seconds since the epoch (as from strptime); the third is one of "y", "m", or "d" for complete years, complete months, or days between the two dates, or "ym", "yd", or "md" for months ignoring years, days ignoring years, or days ignoring months and years, respectively (case-insensitive). Differences are computed on calendar dates in GMT, ignoring any time-of-day parts. The result is negative if the first date is after the second.
+       Examples:
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "y")  = 3
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "m")  = 40
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "d")  = 1230
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "ym") = 4
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "yd") = 134
+       datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "md") = 14
+
    1mdepth0m
         (class=collections #args=1) Prints maximum depth of map/array. Scalars have depth 0.
 
@@ -2772,7 +2912,7 @@
        $* = fmtifnum($*, "%.6f") formats numeric fields in the current record, leaving non-numeric ones alone
 
    1mfmtnum0m
-        (class=conversion #args=2) Convert int/float/bool to string using printf-style format string (https://pkg.go.dev/fmt), e.g. '$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. This function recurses on array and map values.
+        (class=conversion #args=2) Convert int/float/bool to string using printf-style format string (https://pkg.go.dev/fmt), e.g. '$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. Text after the conversion verb is kept, e.g. 'fmtnum($n, "%d items")'. This function recurses on array and map values.
        Examples:
        $y = fmtnum($x, "%.6f")
        $o = fmtnum($n, "%d")
@@ -3050,7 +3190,7 @@
         (class=collections #args=variadic) With 0 args, returns empty map. With >= 1 arg, returns a map with key-value pairs from all arguments. Rightmost collisions win, e.g. 'mapsum({1:2,3:4},{1:5})' is '{1:5,3:4}'.
 
    1mmax0m
-        (class=math #args=variadic) Max of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
+        (class=math #args=variadic) Max of n numbers. With mixed types, numbers < booleans < empty < strings, so empty wins against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
 
    1mmaxlen0m
         (class=stats #args=1) Returns the maximum string length of values in an array or map. Returns empty string AKA void for array/map of length less than two; returns error for non-array/non-map types.
@@ -3081,7 +3221,7 @@
         (class=arithmetic #args=3) a ** b mod m (integers)
 
    1mmin0m
-        (class=math #args=variadic) Min of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
+        (class=math #args=variadic) Min of n numbers. With mixed types, numbers < booleans < empty < strings, so empty loses against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
 
    1mminlen0m
         (class=stats #args=1) Returns the minimum string length of values in an array or map. Returns empty string AKA void for array/map of length less than two; returns error for non-array/non-map types.
@@ -3425,7 +3565,7 @@
        strmatch(12345, "34") is true
 
    1mstrmatchx0m
-        (class=string #args=2) Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the `=~` operator. As well, while the `=~` operator limits matches to \1 through \9, an arbitrary number are supported here.
+        (class=string #args=2) Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the `=~` operator. As well, while the `=~` operator limits matches to \1 through \9, an arbitrary number are supported here. The positions in full_start, full_end, starts, and ends are 1-up character (not byte) positions, as with substr1.
        Examples:
        strmatchx("a", "abc") returns:
          {
@@ -4073,7 +4213,10 @@
        M_PI: the mathematical constant pi.
 
    1mNF0m
-       NF: evaluates to the number of fields in the current record.
+       NF: evaluates to the number of fields in the current record. Note that NF
+       is dynamic: it is re-evaluated at each reference, so if fields are added to or
+       removed from the current record -- even within a single put/filter expression
+       -- the value of NF changes accordingly.
 
    1mNR0m
        NR: evaluates to the number of the current record over all files
@@ -4101,4 +4244,4 @@
        MIME Type for Comma-Separated Values (CSV) Files, the Miller docsite
        https://miller.readthedocs.io
 
-                                  2026-07-14                         4mMILLER24m(1)
+                                  2026-12-21                         4mMILLER24m(1)

@@ -1,0 +1,1 @@
+mlr --inidx --ifs space --ojson cat test/input/bom.nidx

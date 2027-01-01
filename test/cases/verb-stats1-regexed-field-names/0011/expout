@@ -1,0 +1,6 @@
+warehouse_id=7,units=4,units_sum=4
+store_id=7,units=40,units_sum=40
+warehouse_id=7,units=6,units_sum=10
+store_id=7,units=60,units_sum=100
+warehouse_id=7,units=2,units_sum=8
+store_id=7,units=20,units_sum=80

@@ -24,7 +24,8 @@ var nestOptions = []OptionSpec{
 	{Flag: "--across-records", Type: "bool", Desc: "Explode/implode across records. One of --across-records or --across-fields is required."},
 	{Flag: "--across-fields", Type: "bool", Desc: "Explode/implode across fields. One of --across-records or --across-fields is required."},
 	{Flag: "-f", Arg: "{field name}", Type: "string", Desc: "Required field name to operate on."},
-	{Flag: "-r", Arg: "{field names}", Type: "regex", Desc: "Like -f but treat arguments as a regular expression. Match all field names and operate on each in record order. Example: -r '^[xy]$'."},
+	{Flag: "-r", Arg: "{field names}", Type: "regex", Desc: "Regular expression for field names. With --explode, operate on each match. With --implode --values --across-fields, join nonempty matching values in record order."},
+	{Flag: "-o", Arg: "{field name}", Type: "string", Desc: "Output field for --implode --values --across-fields -r. Defaults to the pattern text."},
 	{Flag: "--nested-fs", Arg: "{string}", Type: "string", Desc: "Field separator for nested values. Defaults to \";\"."},
 	{Flag: "--nested-ps", Arg: "{string}", Type: "string", Desc: "Pair separator for nested key-value pairs. Defaults to \":\"."},
 	{Flag: "--evar", Arg: "{string}", Type: "string", Desc: "Shorthand for --explode --values --across-records --nested-fs {string}."},
@@ -109,6 +110,7 @@ func transformerNestParseCLI(
 
 	// Parse local flags
 	fieldName := ""
+	outputName := ""
 	doRegexes := false
 	nestedFS := ";"
 	nestedPS := ":"
@@ -150,6 +152,16 @@ func transformerNestParseCLI(
 				return nil, err
 			}
 			fieldName = s
+
+		case "-o":
+			s, err := cli.VerbGetStringArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			if s == "" {
+				return nil, cli.VerbErrorf(verb, "-o requires a nonempty output field name")
+			}
+			outputName = s
 
 		case "--explode", "-e":
 			doExplode = true
@@ -250,8 +262,11 @@ func transformerNestParseCLI(
 		transformerNestUsage(os.Stderr)
 		return nil, fmt.Errorf("%s %s: --implode with --pairs doesn't make sense", "mlr", verb)
 	}
-	if doRegexes && !doExplode {
-		return nil, fmt.Errorf("mlr nest: -r is only supported with --explode, not --implode")
+	if doRegexes && !doExplode && !doAcrossFields {
+		return nil, cli.VerbErrorf(verb, "-r with --implode requires --across-fields")
+	}
+	if outputName != "" && (doExplode || !doRegexes) {
+		return nil, cli.VerbErrorf(verb, "-o requires --implode --values --across-fields -r")
 	}
 
 	*pargi = argi
@@ -270,6 +285,13 @@ func transformerNestParseCLI(
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if doRegexes && !doExplode {
+		transformer.recordTransformerFunc = transformer.implodeMatchingFields
+		if outputName != "" {
+			transformer.fieldName = outputName
+		}
 	}
 
 	return transformer, nil
@@ -313,12 +335,7 @@ func NewTransformerNest(
 	if doRegexes {
 		fieldRegex, err := lib.CompileMillerRegex(fieldName)
 		if err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"%s %s: cannot compile regex [%s]\n",
-				"mlr", verbNameNest, fieldName,
-			)
-			os.Exit(1)
+			return nil, cli.VerbErrorf(verbNameNest, "cannot compile regex [%s]", fieldName)
 		}
 		tr.fieldRegex = fieldRegex
 		// implode uses fieldRegex directly when doRegexes
@@ -327,12 +344,7 @@ func NewTransformerNest(
 		regexString := "^" + fieldName + "_[0-9]+$"
 		regex, err := lib.CompileMillerRegex(regexString)
 		if err != nil {
-			fmt.Fprintf(
-				os.Stderr,
-				"%s %s: cannot compile regex [%s]\n",
-				"mlr", verbNameNest, regexString,
-			)
-			os.Exit(1)
+			return nil, cli.VerbErrorf(verbNameNest, "cannot compile regex [%s]", regexString)
 		}
 		tr.regex = regex
 	}
@@ -375,9 +387,9 @@ func (tr *TransformerNest) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 // getMatchingFieldNames returns field names matching tr.fieldRegex in record order.
@@ -403,14 +415,14 @@ func (tr *TransformerNest) explodeValuesAcrossFields(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 
 		inrec := inrecAndContext.Record
 		fieldNames := tr.getMatchingFieldNames(inrec)
 		if len(fieldNames) == 0 {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 
 		for _, fieldName := range fieldNames {
@@ -440,6 +452,7 @@ func (tr *TransformerNest) explodeValuesAcrossFields(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerNest) explodeValuesAcrossRecords(
@@ -447,20 +460,20 @@ func (tr *TransformerNest) explodeValuesAcrossRecords(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		fieldNames := tr.getMatchingFieldNames(inrec)
 		if len(fieldNames) == 0 {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 		fieldName := fieldNames[0]
 
 		mvalue := inrec.Get(fieldName)
 		if mvalue == nil {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 		svalue := mvalue.String()
 
@@ -475,6 +488,7 @@ func (tr *TransformerNest) explodeValuesAcrossRecords(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerNest) explodePairsAcrossFields(
@@ -482,14 +496,14 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 
 		inrec := inrecAndContext.Record
 		fieldNames := tr.getMatchingFieldNames(inrec)
 		if len(fieldNames) == 0 {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 
 		for _, fieldName := range fieldNames {
@@ -502,8 +516,9 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 			svalue := mvalue.String()
 
 			recordEntry := originalEntry
-			pieces := lib.SplitString(svalue, tr.nestedFS)
-			for _, piece := range pieces {
+			// Not lib.SplitString so 'x=' will map to 'x=', rather than no field at all
+			pieces := strings.SplitSeq(svalue, tr.nestedFS)
+			for piece := range pieces {
 				pair := strings.SplitN(piece, tr.nestedPS, 2)
 				if len(pair) == 2 { // there is a pair
 					recordEntry = inrec.PutReferenceAfter(
@@ -527,6 +542,7 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerNest) explodePairsAcrossRecords(
@@ -534,25 +550,27 @@ func (tr *TransformerNest) explodePairsAcrossRecords(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		fieldNames := tr.getMatchingFieldNames(inrec)
 		if len(fieldNames) == 0 {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 		fieldName := fieldNames[0]
 
 		mvalue := inrec.Get(fieldName)
 		if mvalue == nil {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 
 		svalue := mvalue.String()
-		pieces := lib.SplitString(svalue, tr.nestedFS)
-		for _, piece := range pieces {
+
+		// Not lib.SplitString so 'x=' will map to 'x=', rather than no record at all
+		pieces := strings.SplitSeq(svalue, tr.nestedFS)
+		for piece := range pieces {
 			outrec := inrec.Copy()
 
 			originalEntry := outrec.GetEntry(fieldName)
@@ -573,6 +591,7 @@ func (tr *TransformerNest) explodePairsAcrossRecords(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerNest) implodeValuesAcrossFields(
@@ -580,7 +599,7 @@ func (tr *TransformerNest) implodeValuesAcrossFields(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -621,6 +640,43 @@ func (tr *TransformerNest) implodeValuesAcrossFields(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
+}
+
+// Join matching fields in record order. Rename uses the existing output slot when present.
+func (tr *TransformerNest) implodeMatchingFields(
+	inrecAndContext *types.RecordAndContext,
+	outputRecordsAndContexts *[]*types.RecordAndContext,
+	inputDownstreamDoneChannel <-chan bool,
+	outputDownstreamDoneChannel chan<- bool,
+) error {
+	if !inrecAndContext.EndOfStream {
+		record := inrecAndContext.Record
+		var first *mlrval.MlrmapEntry
+		var values []string
+		for entry := record.Head; entry != nil; {
+			next := entry.Next
+			if tr.fieldRegex.MatchString(entry.Key) {
+				if !entry.Value.IsEmptyString() {
+					values = append(values, entry.Value.String())
+				}
+				if first == nil {
+					first = entry
+				} else {
+					record.Unlink(entry)
+				}
+			}
+			entry = next
+		}
+		if first != nil {
+			first.Value = mlrval.FromString(strings.Join(values, tr.nestedFS))
+			if first.Key != tr.fieldName {
+				record.Rename(first.Key, tr.fieldName)
+			}
+		}
+	}
+	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
+	return nil
 }
 
 func (tr *TransformerNest) implodeValueAcrossRecords(
@@ -628,14 +684,14 @@ func (tr *TransformerNest) implodeValueAcrossRecords(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
 		originalEntry := inrec.GetEntry(tr.fieldName)
 		if originalEntry == nil {
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-			return
+			return nil
 		}
 
 		fieldValueCopy := originalEntry.Value.Copy()
@@ -689,6 +745,7 @@ func (tr *TransformerNest) implodeValueAcrossRecords(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 type tNestBucket struct {

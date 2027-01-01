@@ -72,10 +72,11 @@ func transformerSortWithinRecordsParseCLI(
 			return nil, cli.ErrHelpRequested
 
 		case "-r":
-			// If the next token exists and isn't another flag, consume it as
-			// the regex pattern. Otherwise -r is arity-0: combined with a
-			// preceding -f it means regex mode; standalone it means recursive.
-			if argi < argc && !strings.HasPrefix(args[argi], "-") {
+			// If the next token exists and isn't another flag or the start of
+			// the next verb in the chain, consume it as the regex pattern.
+			// Otherwise -r is arity-0: combined with a preceding -f it means
+			// regex mode; standalone it means recursive.
+			if argi < argc && !strings.HasPrefix(args[argi], "-") && args[argi] != "then" && args[argi] != "+" {
 				fieldNames = []string{args[argi]}
 				argi++
 				doRegexes = true
@@ -188,9 +189,9 @@ func (tr *TransformerSortWithinRecords) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 // ----------------------------------------------------------------
@@ -227,14 +228,24 @@ func (tr *TransformerSortWithinRecords) sortMapByKeyRecursively(m *mlrval.Mlrmap
 	other := mlrval.NewMlrmapAsRecord()
 	for _, key := range keys {
 		val := m.Get(key)
-		if val != nil {
-			if sub := val.GetMap(); sub != nil {
-				tr.sortMapByKeyRecursively(sub)
-			}
-		}
+		tr.sortNestedMaps(val)
 		other.PutReference(key, val)
 	}
 	*m = *other
+}
+
+// Only map keys are reordered; array element positions are preserved.
+func (tr *TransformerSortWithinRecords) sortNestedMaps(val *mlrval.Mlrval) {
+	if val == nil {
+		return
+	}
+	if sub := val.GetMap(); sub != nil {
+		tr.sortMapByKeyRecursively(sub)
+	} else {
+		for _, element := range val.GetArray() {
+			tr.sortNestedMaps(element)
+		}
+	}
 }
 
 // ----------------------------------------------------------------
@@ -243,7 +254,7 @@ func (tr *TransformerSortWithinRecords) transformSelective(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		var matchingKeys []string
@@ -266,6 +277,7 @@ func (tr *TransformerSortWithinRecords) transformSelective(
 		*inrec = *other
 	}
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
+	return nil
 }
 
 // ----------------------------------------------------------------
@@ -274,7 +286,7 @@ func (tr *TransformerSortWithinRecords) transformSelectiveRecursively(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		var matchingKeys []string
@@ -308,6 +320,7 @@ func (tr *TransformerSortWithinRecords) transformSelectiveRecursively(
 		*inrec = *other
 	}
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
+	return nil
 }
 
 // ----------------------------------------------------------------
@@ -316,7 +329,7 @@ func (tr *TransformerSortWithinRecords) transformNonrecursively(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		if tr.doNatural {
@@ -326,6 +339,7 @@ func (tr *TransformerSortWithinRecords) transformNonrecursively(
 		}
 	}
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // including end-of-stream marker
+	return nil
 }
 
 func (tr *TransformerSortWithinRecords) transformRecursively(
@@ -333,14 +347,10 @@ func (tr *TransformerSortWithinRecords) transformRecursively(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
-		if tr.doNatural {
-			tr.sortMapByKeyRecursively(inrec)
-		} else {
-			inrec.SortByKeyRecursively()
-		}
+		tr.sortMapByKeyRecursively(inrecAndContext.Record)
 	}
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // including end-of-stream marker
+	return nil
 }
