@@ -1,0 +1,1 @@
+mlr --icsv --opprint step -a ewma,from-first -d 0.1,0.9 -f x -g g test/input/step-empty.csv

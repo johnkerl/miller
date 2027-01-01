@@ -1039,8 +1039,6 @@ var FileFormatFlagSection = FlagSection{
 			help: "Use PPRINT format for input data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1168,8 +1166,6 @@ var FileFormatFlagSection = FlagSection{
 			help: "Use TSV format for output data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.WriterOptions.OFS = "\t"
-				options.WriterOptions.ofsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1350,8 +1346,6 @@ var FileFormatFlagSection = FlagSection{
 			help: "Use NIDX format for output data.",
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.WriterOptions.OFS = " "
-				options.WriterOptions.ofsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1456,7 +1450,6 @@ var FileFormatFlagSection = FlagSection{
 				options.WriterOptions.OFS = ASV_FS
 				options.ReaderOptions.IRS = ASV_RS
 				options.WriterOptions.ORS = ASV_RS
-				options.ReaderOptions.ifsWasSpecified = true
 
 				options.ReaderOptions.ifsWasSpecified = true
 				options.ReaderOptions.irsWasSpecified = true
@@ -1611,8 +1604,6 @@ var FileFormatFlagSection = FlagSection{
 			altNames: []string{"--p2p"},
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
-				options.ReaderOptions.ifsWasSpecified = true
 				options.WriterOptions.OutputFileFormat = "pprint"
 				*pargi += 1
 				return nil
@@ -1692,7 +1683,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1706,7 +1696,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "dkvp"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1720,9 +1709,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.WriterOptions.OFS = " "
-				options.ReaderOptions.irsWasSpecified = true
-				options.WriterOptions.ofsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1738,7 +1724,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = true
 				options.WriterOptions.JSONOutputMultiline = true
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1754,7 +1739,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = false
 				options.WriterOptions.JSONOutputMultiline = false
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1768,7 +1752,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "pprint"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1794,7 +1777,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "yaml"
 				options.WriterOptions.WrapYAMLOutputInOuterList = true
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1809,7 +1791,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "pprint"
 				options.WriterOptions.BarredPprintOutput = true
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1823,7 +1804,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "xtab"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1837,7 +1817,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "markdown"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -1878,8 +1857,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "tsv"
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.WriterOptions.OFS = " "
-				options.WriterOptions.ofsWasSpecified = true
 				options.ReaderOptions.CSVLazyQuotes = true
 				*pargi += 1
 				return nil
@@ -2016,9 +1993,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "dkvp"
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.WriterOptions.OFS = "\t"
-				options.WriterOptions.ofsWasSpecified = true
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2032,8 +2006,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "dkvp"
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.WriterOptions.OFS = " "
-				options.WriterOptions.ofsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2156,7 +2128,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "nidx"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2305,7 +2276,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "json"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2453,7 +2423,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "json"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2597,10 +2566,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.ReaderOptions.ifsWasSpecified = true
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2613,9 +2579,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2628,9 +2592,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "dkvp"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2643,9 +2605,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2658,11 +2618,9 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = true
 				options.WriterOptions.JSONOutputMultiline = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2675,11 +2633,9 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = false
 				options.WriterOptions.JSONOutputMultiline = false
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2692,9 +2648,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "xtab"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2707,9 +2661,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "markdown"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2720,10 +2672,8 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "yaml"
 				options.WriterOptions.WrapYAMLOutputInOuterList = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2738,8 +2688,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.ReaderOptions.ifsWasSpecified = true
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2753,7 +2701,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2767,7 +2714,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "dkvp"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2781,7 +2727,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2797,7 +2742,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = true
 				options.WriterOptions.JSONOutputMultiline = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2813,7 +2757,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = false
 				options.WriterOptions.JSONOutputMultiline = false
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2827,7 +2770,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "xtab"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2853,7 +2795,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "yaml"
 				options.WriterOptions.WrapYAMLOutputInOuterList = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2866,7 +2807,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "yaml"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -2983,7 +2923,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "xtab"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3134,7 +3073,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "csv"
 				options.WriterOptions.OutputFileFormat = "box"
-				options.ReaderOptions.irsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3148,8 +3086,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "csv"
-				options.ReaderOptions.ifsWasSpecified = true
-				options.WriterOptions.orsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3176,7 +3112,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "tsv"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3203,7 +3138,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "dkvp"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3230,7 +3164,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "nidx"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3259,7 +3192,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = true
 				options.WriterOptions.JSONOutputMultiline = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3288,7 +3220,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.WriterOptions.OutputFileFormat = "json"
 				options.WriterOptions.WrapJSONOutputInOuterList = false
 				options.WriterOptions.JSONOutputMultiline = false
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3301,9 +3232,7 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			suppressFlagEnumeration: true,
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "pprint"
-				options.ReaderOptions.IFS = " "
 				options.WriterOptions.OutputFileFormat = "box"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3317,7 +3246,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "pprint"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3341,7 +3269,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "yaml"
 				options.WriterOptions.WrapYAMLOutputInOuterList = true
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3368,7 +3295,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "xtab"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3382,7 +3308,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "markdown"
 				options.WriterOptions.OutputFileFormat = "box"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
@@ -3396,7 +3321,6 @@ var FormatConversionKeystrokeSaverFlagSection = FlagSection{
 			parser: func(args []string, argc int, pargi *int, options *TOptions) error {
 				options.ReaderOptions.InputFileFormat = "box"
 				options.WriterOptions.OutputFileFormat = "markdown"
-				options.ReaderOptions.ifsWasSpecified = true
 				*pargi += 1
 				return nil
 			},
