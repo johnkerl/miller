@@ -1,0 +1,1 @@
+mlr --icsv --ojson paste --ijson -f test/input/paste-right.json test/input/paste-left.csv

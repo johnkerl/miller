@@ -48,6 +48,7 @@ var TRANSFORMER_LOOKUP_TABLE = []TransformerSetup{
 	MostFrequentSetup,
 	NestSetup,
 	NothingSetup,
+	PasteSetup,
 	PutSetup,
 	RankSetup,
 	RegularizeSetup,
