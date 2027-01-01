@@ -1,0 +1,41 @@
+[
+{
+  "field_name": "x",
+  "types": {
+    "int": 3,
+    "null": 1
+  },
+  "count": 4,
+  "null_count": 1,
+  "distinct_count": 4,
+  "min": 1,
+  "max": 5,
+  "values": [1, null, 3, 5]
+},
+{
+  "field_name": "y",
+  "types": {
+    "int": 3,
+    "null": 1
+  },
+  "count": 4,
+  "null_count": 1,
+  "distinct_count": 4,
+  "min": 2,
+  "max": 6,
+  "values": [2, 3, null, 6]
+},
+{
+  "field_name": "s",
+  "types": {
+    "int": 3,
+    "null": 1
+  },
+  "count": 4,
+  "null_count": 1,
+  "distinct_count": 3,
+  "min": 0,
+  "max": 1,
+  "values": [1, 0, null]
+}
+]
