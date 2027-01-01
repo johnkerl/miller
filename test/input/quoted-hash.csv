@@ -1,0 +1,5 @@
+tag,count
+"#go",5
+# a comment, with a "quote"
+"#rust",6
+plain,7
