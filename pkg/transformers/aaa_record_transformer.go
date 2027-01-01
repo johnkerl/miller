@@ -150,3 +150,16 @@ func sendDownstreamDone(outputDownstreamDoneChannel chan<- bool, b bool) {
 	default:
 	}
 }
+
+// AbsorbDownstreamDone is for verbs which need to see all their input even when
+// nothing downstream wants more records, e.g. since they write to files. It
+// reads the downstream-done flag, to unblock the sender, but does not pass it
+// back upstream.
+func AbsorbDownstreamDone(
+	inputDownstreamDoneChannel <-chan bool,
+) {
+	select {
+	case <-inputDownstreamDoneChannel:
+	default:
+	}
+}
