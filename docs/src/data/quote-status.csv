@@ -1,0 +1,10 @@
+id,side,size_usd,status,price_per_share_usd
+A,buy,1000,ok,15.10
+B,buy,1000,no_liquidity,
+C,buy,1000,ok,15.17
+A,sell,1000,ok,15.05
+B,sell,1000,ok,15.11
+C,sell,1000,ok,15.08
+A,buy,10000,not_quoted,
+B,buy,10000,no_liquidity,
+C,buy,10000,no_liquidity,
