@@ -1,0 +1,1 @@
+mlr --icsv --ojson json-parse -k test/input/json-parse-trailing-text.csv
