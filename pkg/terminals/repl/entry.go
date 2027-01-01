@@ -159,6 +159,10 @@ func ReplMain(args []string) int {
 		}
 	}
 
+	if err := lib.SetTZFromEnv(); err != nil {
+		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", replName, err)
+		return 1
+	}
 	if err := cli.FinalizeReaderOptions(&options.ReaderOptions); err != nil {
 		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", replName, err)
 		return 1

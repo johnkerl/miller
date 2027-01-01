@@ -137,6 +137,10 @@ func ScriptMain(args []string) int {
 		return 1
 	}
 
+	if err := lib.SetTZFromEnv(); err != nil {
+		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", scriptName, err)
+		return 1
+	}
 	if err := cli.FinalizeReaderOptions(&options.ReaderOptions); err != nil {
 		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", scriptName, err)
 		return 1

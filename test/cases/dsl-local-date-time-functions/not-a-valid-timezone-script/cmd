@@ -1,0 +1,1 @@
+mlr script --tz This/Is/A/Typo -e 'print localtime2sec("1970-01-01 00:00:00")' test/input/abixy
