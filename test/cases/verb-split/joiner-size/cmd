@@ -1,0 +1,1 @@
+mlr --csv split -n 5 -j - --prefix ${CASEDIR}/split test/input/example.csv

@@ -1,0 +1,1 @@
+mlr stats1 -a sum --grfx '^[ab]$' -w 2 test/input/stats1-reordered-groups.dkvp

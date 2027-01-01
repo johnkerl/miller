@@ -179,6 +179,15 @@ func ListStats1Accumulators(o *os.File) {
 	}
 }
 
+// Stats1AccumulatorNames returns the fixed accumulator names in usage order.
+func Stats1AccumulatorNames() []string {
+	names := make([]string, 0, len(stats1AccumulatorInfos))
+	for _, info := range stats1AccumulatorInfos {
+		names = append(names, info.name)
+	}
+	return names
+}
+
 func ValidateStats1AccumulatorName(
 	accumulatorName string,
 ) bool {
@@ -195,6 +204,12 @@ func ValidateStats1AccumulatorName(
 		}
 	}
 	return false
+}
+
+// IsStats1PercentileName is true for percentile accumulator names such as "median" and "p25".
+func IsStats1PercentileName(accumulatorName string) bool {
+	_, ok := tryPercentileFromName(accumulatorName)
+	return ok
 }
 
 // Tries to get a percentile value from names like "p99" and "median":
@@ -364,84 +379,83 @@ func (acc *Stats1DistinctCountAccumulator) Reset() {
 	acc.distincts = lib.NewOrderedMap[int64]()
 }
 
+// tValueAndCount is for the mode and antimode accumulators. The value is kept,
+// not just its string representation, so that numbers are emitted as numbers.
+type tValueAndCount struct {
+	value *mlrval.Mlrval
+	count int64
+}
+
 type Stats1ModeAccumulator struct {
 	// Needs to be an ordered map to guarantee Miller's semantics that
 	// first-found breaks ties.
-	countsByValue *lib.OrderedMap[int64]
+	countsByValue *lib.OrderedMap[*tValueAndCount]
 }
 
 func NewStats1ModeAccumulator() IStats1Accumulator {
 	return &Stats1ModeAccumulator{
-		countsByValue: lib.NewOrderedMap[int64](),
+		countsByValue: lib.NewOrderedMap[*tValueAndCount](),
 	}
 }
 func (acc *Stats1ModeAccumulator) Ingest(value *mlrval.Mlrval) {
 	key := value.String() // 1, 1.0, and 1.000 are distinct
-	iPrevious, ok := acc.countsByValue.GetWithCheck(key)
+	previous, ok := acc.countsByValue.GetWithCheck(key)
 	if !ok {
-		acc.countsByValue.Put(key, int64(1))
+		acc.countsByValue.Put(key, &tValueAndCount{value.Copy(), 1})
 	} else {
-		acc.countsByValue.Put(key, iPrevious+1)
+		previous.count++
 	}
 }
 func (acc *Stats1ModeAccumulator) Emit() *mlrval.Mlrval {
 	if acc.countsByValue.IsEmpty() {
 		return mlrval.VOID
 	}
-	maxValue := ""
-	var maxCount = int64(0)
-	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
-		value := pe.Key
-		count := pe.Value
-		if maxValue == "" || count > maxCount {
-			maxValue = value
-			maxCount = count
+	most := acc.countsByValue.Head.Value
+	for pe := acc.countsByValue.Head.Next; pe != nil; pe = pe.Next {
+		if pe.Value.count > most.count {
+			most = pe.Value
 		}
 	}
-	return mlrval.FromString(maxValue)
+	return most.value.Copy()
 }
 func (acc *Stats1ModeAccumulator) Reset() {
-	acc.countsByValue = lib.NewOrderedMap[int64]()
+	acc.countsByValue = lib.NewOrderedMap[*tValueAndCount]()
 }
 
 type Stats1AntimodeAccumulator struct {
 	// Needs to be an ordered map to guarantee Miller's semantics that
 	// first-found breaks ties.
-	countsByValue *lib.OrderedMap[int64]
+	countsByValue *lib.OrderedMap[*tValueAndCount]
 }
 
 func NewStats1AntimodeAccumulator() IStats1Accumulator {
 	return &Stats1AntimodeAccumulator{
-		countsByValue: lib.NewOrderedMap[int64](),
+		countsByValue: lib.NewOrderedMap[*tValueAndCount](),
 	}
 }
 func (acc *Stats1AntimodeAccumulator) Ingest(value *mlrval.Mlrval) {
 	key := value.String() // 1, 1.0, and 1.000 are distinct
-	iPrevious, ok := acc.countsByValue.GetWithCheck(key)
+	previous, ok := acc.countsByValue.GetWithCheck(key)
 	if !ok {
-		acc.countsByValue.Put(key, int64(1))
+		acc.countsByValue.Put(key, &tValueAndCount{value.Copy(), 1})
 	} else {
-		acc.countsByValue.Put(key, iPrevious+1)
+		previous.count++
 	}
 }
 func (acc *Stats1AntimodeAccumulator) Emit() *mlrval.Mlrval {
 	if acc.countsByValue.IsEmpty() {
 		return mlrval.VOID
 	}
-	minValue := ""
-	var minCount = int64(0)
-	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
-		value := pe.Key
-		count := pe.Value
-		if minValue == "" || count < minCount {
-			minValue = value
-			minCount = count
+	least := acc.countsByValue.Head.Value
+	for pe := acc.countsByValue.Head.Next; pe != nil; pe = pe.Next {
+		if pe.Value.count < least.count {
+			least = pe.Value
 		}
 	}
-	return mlrval.FromString(minValue)
+	return least.value.Copy()
 }
 func (acc *Stats1AntimodeAccumulator) Reset() {
-	acc.countsByValue = lib.NewOrderedMap[int64]()
+	acc.countsByValue = lib.NewOrderedMap[*tValueAndCount]()
 }
 
 type Stats1SumAccumulator struct {
@@ -615,8 +629,12 @@ func (acc *Stats1MaxLenAccumulator) Reset() {
 	acc.maxacc = NewStats1MaxAccumulator()
 }
 
+// The moment accumulators below sum powers of each value minus the first one.
+// The statistics don't change under a shift, and without it the sums of
+// squares of values like epoch seconds lose all their precision.
 type Stats1VarAccumulator struct {
 	count int64
+	shift *mlrval.Mlrval
 	sum   *mlrval.Mlrval
 	sum2  *mlrval.Mlrval
 }
@@ -630,6 +648,10 @@ func NewStats1VarAccumulator() IStats1Accumulator {
 }
 func (acc *Stats1VarAccumulator) Ingest(value *mlrval.Mlrval) {
 	if value.IsNumeric() {
+		if acc.count == 0 {
+			acc.shift = value
+		}
+		value = bifs.BIF_minus_binary(value, acc.shift)
 		value2 := bifs.BIF_times(value, value)
 		acc.count++
 		acc.sum = bifs.BIF_plus_binary(acc.sum, value)
@@ -647,6 +669,7 @@ func (acc *Stats1VarAccumulator) Reset() {
 
 type Stats1StddevAccumulator struct {
 	count int64
+	shift *mlrval.Mlrval
 	sum   *mlrval.Mlrval
 	sum2  *mlrval.Mlrval
 }
@@ -660,6 +683,10 @@ func NewStats1StddevAccumulator() IStats1Accumulator {
 }
 func (acc *Stats1StddevAccumulator) Ingest(value *mlrval.Mlrval) {
 	if value.IsNumeric() {
+		if acc.count == 0 {
+			acc.shift = value
+		}
+		value = bifs.BIF_minus_binary(value, acc.shift)
 		value2 := bifs.BIF_times(value, value)
 		acc.count++
 		acc.sum = bifs.BIF_plus_binary(acc.sum, value)
@@ -677,6 +704,7 @@ func (acc *Stats1StddevAccumulator) Reset() {
 
 type Stats1MeanEBAccumulator struct {
 	count int64
+	shift *mlrval.Mlrval
 	sum   *mlrval.Mlrval
 	sum2  *mlrval.Mlrval
 }
@@ -690,6 +718,10 @@ func NewStats1MeanEBAccumulator() IStats1Accumulator {
 }
 func (acc *Stats1MeanEBAccumulator) Ingest(value *mlrval.Mlrval) {
 	if value.IsNumeric() {
+		if acc.count == 0 {
+			acc.shift = value
+		}
+		value = bifs.BIF_minus_binary(value, acc.shift)
 		value2 := bifs.BIF_times(value, value)
 		acc.count++
 		acc.sum = bifs.BIF_plus_binary(acc.sum, value)
@@ -708,6 +740,7 @@ func (acc *Stats1MeanEBAccumulator) Reset() {
 
 type Stats1SkewnessAccumulator struct {
 	count int64
+	shift *mlrval.Mlrval
 	sum   *mlrval.Mlrval
 	sum2  *mlrval.Mlrval
 	sum3  *mlrval.Mlrval
@@ -723,6 +756,10 @@ func NewStats1SkewnessAccumulator() IStats1Accumulator {
 }
 func (acc *Stats1SkewnessAccumulator) Ingest(value *mlrval.Mlrval) {
 	if value.IsNumeric() {
+		if acc.count == 0 {
+			acc.shift = value
+		}
+		value = bifs.BIF_minus_binary(value, acc.shift)
 		value2 := bifs.BIF_times(value, value)
 		value3 := bifs.BIF_times(value, value2)
 		acc.count++
@@ -744,6 +781,7 @@ func (acc *Stats1SkewnessAccumulator) Reset() {
 
 type Stats1KurtosisAccumulator struct {
 	count int64
+	shift *mlrval.Mlrval
 	sum   *mlrval.Mlrval
 	sum2  *mlrval.Mlrval
 	sum3  *mlrval.Mlrval
@@ -761,6 +799,10 @@ func NewStats1KurtosisAccumulator() IStats1Accumulator {
 }
 func (acc *Stats1KurtosisAccumulator) Ingest(value *mlrval.Mlrval) {
 	if value.IsNumeric() {
+		if acc.count == 0 {
+			acc.shift = value
+		}
+		value = bifs.BIF_minus_binary(value, acc.shift)
 		value2 := bifs.BIF_times(value, value)
 		value3 := bifs.BIF_times(value, value2)
 		value4 := bifs.BIF_times(value, value3)

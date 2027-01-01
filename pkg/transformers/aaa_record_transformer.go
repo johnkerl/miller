@@ -10,10 +10,36 @@ import (
 // RecordTransformer is the interface satisfied by all transformers, i.e.,
 // Miller verbs. See stream.go for context on the channels, as well as for
 // context on end-of-record-stream signaling.
+//
+// A non-nil error from Transform means a mid-stream failure (e.g. a DSL
+// runtime error, or a tee/split output file that can't be written). The
+// chain driver forwards any already-produced output plus an end-of-stream
+// marker downstream so the record-writer drains and finishes, then surfaces
+// the error up through stream.Stream to the entrypoint layer (see
+// plans/exit.md). Transformers must not call os.Exit.
 type RecordTransformer interface {
 	Transform(
 		inrecAndContext *types.RecordAndContext,
 		outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
+		inputDownstreamDoneChannel <-chan bool,
+		outputDownstreamDoneChannel chan<- bool,
+	) error
+}
+
+// StreamingProducer is implemented by transformers that generate their own
+// output independent of (and potentially unbounded relative to) their input
+// -- currently only seqgen. Ordinary Transform implementations accumulate
+// output in memory and hand it back to the caller for a single channel-send;
+// that works because they're invoked once per input record, with the reader
+// interleaving sends across many batches. seqgen has no such interleaving --
+// with IgnoresInput it's invoked exactly once, with nothing to stop it from
+// building its entire output in memory before anything downstream (e.g. mlr
+// head) ever runs. ProduceStream instead writes directly and repeatedly to
+// outputRecordChannel in bounded batches, checking inputDownstreamDoneChannel
+// between batches, mirroring pseudo_reader_gen.go. See ChainTransformer.
+type StreamingProducer interface {
+	ProduceStream(
+		outputRecordChannel chan<- []*types.RecordAndContext,
 		inputDownstreamDoneChannel <-chan bool,
 		outputDownstreamDoneChannel chan<- bool,
 	)
@@ -24,7 +50,7 @@ type RecordTransformerFunc func(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-)
+) error
 
 // Used within some verbs
 type RecordTransformerHelperFunc func(
@@ -55,19 +81,22 @@ type TransformerParseCLIFunc func(
 // fall back to the prose UsageText in the JSON catalog.
 //
 // Type is one of: bool, string, int, float, csv-list, regex, filename,
-// format, enum.  For Type=="enum", Values contains every valid choice.
+// format, enum. For Type=="enum", Values contains fixed choices;
+// parameterized choices are described in Desc. CommaSeparated tells shell
+// completion that an enum accepts a list in a single argument.
 // Arg is the placeholder shown in usage text, e.g. "{n}" or "{a,b,c}";
 // it is empty for bool flags.  Repeatable marks flags that may appear
 // multiple times on the command line.  Aliases lists alternate spellings
 // of Flag (e.g. "--sorted-input" for "-s").
 type OptionSpec struct {
-	Flag       string   `json:"flag"`
-	Aliases    []string `json:"aliases,omitempty"`
-	Arg        string   `json:"arg,omitempty"`
-	Type       string   `json:"type"`
-	Desc       string   `json:"desc"`
-	Repeatable bool     `json:"repeatable,omitempty"`
-	Values     []string `json:"values,omitempty"`
+	Flag           string   `json:"flag"`
+	Aliases        []string `json:"aliases,omitempty"`
+	Arg            string   `json:"arg,omitempty"`
+	Type           string   `json:"type"`
+	Desc           string   `json:"desc"`
+	Repeatable     bool     `json:"repeatable,omitempty"`
+	Values         []string `json:"values,omitempty"`
+	CommaSeparated bool     `json:"-"`
 }
 
 type TransformerSetup struct {

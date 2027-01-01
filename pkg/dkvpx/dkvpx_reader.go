@@ -173,7 +173,7 @@ func (r *Reader) readRecord() (*lib.OrderedMap[string], error) {
 				} else {
 					keyBuf = append(keyBuf, line[:contentLen]...)
 				}
-				if contentLen > 0 && len(line) > contentLen {
+				if len(line) > contentLen {
 					if haveKey {
 						valBuf = append(valBuf, '\n')
 					} else {

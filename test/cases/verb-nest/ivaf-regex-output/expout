@@ -1,0 +1,4 @@
+tags=a|b,middle=m,tail=z
+id=2
+tags=c,middle=m
+head=x,tags=a|b,tail=y

@@ -1,0 +1,1 @@
+mlr --ijson --ojsonl --from test/input/sort-within-records-arrays.json sort-within-records -r -n

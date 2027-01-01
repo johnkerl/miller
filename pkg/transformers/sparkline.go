@@ -119,18 +119,18 @@ func (tr *TransformerSparkline) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		for _, fieldName := range tr.fieldNames {
 			mvalue := inrec.Get(fieldName)
-			if mvalue != nil {
+			if mvalue != nil && !mvalue.IsVoid() && !mvalue.IsNull() { // empty and JSON-null values are skipped
 				tr.valuesByField[fieldName] = append(tr.valuesByField[fieldName], mvalue.Copy())
 			}
 		}
-		return
+		return nil
 	}
 
 	// Else, end of stream: emit one summary record per field.
@@ -155,6 +155,7 @@ func (tr *TransformerSparkline) Transform(
 	}
 
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // Emit the end-of-stream marker
+	return nil
 }
 
 // floatRangeOf returns the min and max of the numeric values, and whether

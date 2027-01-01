@@ -91,13 +91,17 @@ func (tr *TransformerRegularize) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		currentFieldNames := inrec.GetKeys()
 		currentSortedFieldNames := lib.SortedStrings(currentFieldNames)
-		currentSortedFieldNamesJoined := strings.Join(currentSortedFieldNames, ",")
+		var key mlrval.GroupingKeyBuilder
+		for _, name := range currentSortedFieldNames {
+			key.Add(name)
+		}
+		currentSortedFieldNamesJoined := key.String()
 		previousSortedFieldNames := tr.sortedToOriginal[currentSortedFieldNamesJoined]
 		if previousSortedFieldNames == nil {
 			tr.sortedToOriginal[currentSortedFieldNamesJoined] = currentFieldNames
@@ -113,4 +117,5 @@ func (tr *TransformerRegularize) Transform(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }

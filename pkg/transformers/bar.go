@@ -138,6 +138,12 @@ func transformerBarParseCLI(
 	if fieldNames == nil {
 		return nil, cli.VerbErrorf(verb, "-f field names required")
 	}
+	if width <= 0 {
+		return nil, cli.VerbErrorf(verb, "width must be positive; got %d", width)
+	}
+	if lo == hi && !doAuto {
+		return nil, cli.VerbErrorf(verb, "lo and hi must differ, or use --auto")
+	}
 
 	*pargi = argi
 	if !doConstruct { // All transformers must do this for main command-line parsing
@@ -185,6 +191,12 @@ func NewTransformerBar(
 	oobString string,
 	blankString string,
 ) (*TransformerBar, error) {
+	if width <= 0 {
+		return nil, cli.VerbErrorf(verbNameBar, "width must be positive; got %d", width)
+	}
+	if lo == hi && !doAuto {
+		return nil, cli.VerbErrorf(verbNameBar, "lo and hi must differ, or use --auto")
+	}
 
 	tr := &TransformerBar{
 		fieldNames:  fieldNames,
@@ -226,9 +238,9 @@ func (tr *TransformerBar) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 func (tr *TransformerBar) processNoAuto(
@@ -236,7 +248,7 @@ func (tr *TransformerBar) processNoAuto(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -257,6 +269,7 @@ func (tr *TransformerBar) processNoAuto(
 	} else {
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // emit end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerBar) processAuto(
@@ -264,10 +277,10 @@ func (tr *TransformerBar) processAuto(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		tr.recordsForAutoMode = append(tr.recordsForAutoMode, inrecAndContext.Copy())
-		return
+		return nil
 	}
 
 	// Else, end of stream
@@ -336,4 +349,5 @@ func (tr *TransformerBar) processAuto(
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, tr.recordsForAutoMode...)
 
 	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // Emit the end-of-stream marker
+	return nil
 }

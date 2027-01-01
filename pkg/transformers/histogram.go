@@ -2,6 +2,7 @@ package transformers
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 
@@ -222,9 +223,9 @@ func (tr *TransformerHistogram) Transform(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 func (tr *TransformerHistogram) transformNonAuto(
@@ -232,33 +233,53 @@ func (tr *TransformerHistogram) transformNonAuto(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
-		tr.ingestNonAuto(inrecAndContext)
+		if err := tr.ingestNonAuto(inrecAndContext); err != nil {
+			return err
+		}
 	} else {
 		tr.emitNonAuto(&inrecAndContext.Context, outputRecordsAndContexts)
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
+}
+
+func histogramBinIndex(value, lo, mul float64, nbins int64) int64 {
+	if value <= lo {
+		return 0
+	}
+	fidx := (value - lo) * mul
+	if math.IsNaN(fidx) || fidx <= 0 {
+		return 0
+	}
+	if fidx >= float64(nbins) {
+		return nbins - 1
+	}
+	idx := int64(fidx)
+	if idx < 0 {
+		return 0
+	}
+	if idx >= nbins {
+		return nbins - 1
+	}
+	return idx
 }
 
 func (tr *TransformerHistogram) ingestNonAuto(
 	inrecAndContext *types.RecordAndContext,
-) {
+) error {
 	inrec := inrecAndContext.Record
 	for _, valueFieldName := range tr.valueFieldNames {
 		stringValue := inrec.Get(valueFieldName)
-		if stringValue != nil {
+		if stringValue != nil && !stringValue.IsVoid() && !stringValue.IsNull() { // empty and JSON-null values are skipped
 			floatValue, ok := stringValue.GetNumericToFloatValue()
 			if !ok {
-				fmt.Fprintf(
-					os.Stderr,
-					"%s %s: cannot parse \"%s\" as float.\n",
-					"mlr", verbNameHistogram, stringValue.String(),
-				)
-				os.Exit(1)
+				return cli.VerbErrorf(verbNameHistogram,
+					"cannot parse \"%s\" as float.", stringValue.String())
 			}
 			if (floatValue >= tr.lo) && (floatValue < tr.hi) {
-				idx := int((floatValue - tr.lo) * tr.mul)
+				idx := histogramBinIndex(floatValue, tr.lo, tr.mul, tr.nbins)
 				tr.countsByField[valueFieldName][idx]++
 			} else if floatValue == tr.hi {
 				idx := tr.nbins - 1
@@ -266,6 +287,7 @@ func (tr *TransformerHistogram) ingestNonAuto(
 			}
 		}
 	}
+	return nil
 }
 
 // sparklineRecord summarizes a field's binned counts as a single record with
@@ -334,13 +356,14 @@ func (tr *TransformerHistogram) transformAuto(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		tr.ingestAuto(inrecAndContext)
 	} else {
 		tr.emitAuto(&inrecAndContext.Context, outputRecordsAndContexts)
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerHistogram) ingestAuto(
@@ -349,7 +372,7 @@ func (tr *TransformerHistogram) ingestAuto(
 	inrec := inrecAndContext.Record
 	for _, valueFieldName := range tr.valueFieldNames {
 		mvalue := inrec.Get(valueFieldName)
-		if mvalue != nil {
+		if mvalue != nil && !mvalue.IsVoid() && !mvalue.IsNull() { // empty and JSON-null values are skipped
 			value := mvalue.GetNumericToFloatValueOrDie()
 			tr.vectorsByFieldName[valueFieldName] = append(tr.vectorsByFieldName[valueFieldName], value)
 		}
@@ -396,7 +419,7 @@ func (tr *TransformerHistogram) emitAuto(
 		for i := range n {
 			value := vector[i]
 			if (value >= lo) && (value < hi) {
-				idx := int(((value - lo) * mul))
+				idx := histogramBinIndex(value, lo, mul, nbins)
 				counts[idx]++
 			} else if value == hi {
 				idx := nbins - 1

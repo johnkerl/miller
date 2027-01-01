@@ -326,3 +326,18 @@ func TestInferSpecialFloats(t *testing.T) {
 	assert.True(t, inferString(FromDeferredType("NaN")).IsString())
 	assert.True(t, inferString(FromDeferredType("Inf")).IsString())
 }
+
+func TestInferDecimalIntOverflowIsFloat(t *testing.T) {
+	for _, input := range []string{
+		"9223372036854775808",
+		"-9223372036854775809",
+		"12345678901234567890",
+		"123456789012345678901234567890",
+	} {
+		mv := FromDeferredType(input)
+		assert.Equal(t, MT_FLOAT, mv.Type(), input)
+		assert.Equal(t, input, mv.String(), input)
+	}
+	assert.Equal(t, MT_INT, FromDeferredType("9223372036854775807").Type())
+	assert.Equal(t, MT_INT, FromDeferredType("-9223372036854775808").Type())
+}

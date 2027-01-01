@@ -1,0 +1,20 @@
+# Elements which compare equal keep their input order.
+end {
+  words = splitax("b,B,a,A,c,C,b,B,a,A,c,C,b,B,a,A,c,C", ",");
+  numbers = [1, 1.0, 0, 1, 0.0, 1.00, 0, 1, 1.0, 0, 1, 0.0, 1, 1.0, 0, 1];
+  ints = [];
+  remainders = {};
+  for (int i = 1; i <= 20; i += 1) {
+    ints[i] = i;
+    remainders["k".i] = i % 3;
+  }
+  print "array numerical:            " . joinv(sort(numbers), ",");
+  print "array numerical reversed:   " . joinv(sort(numbers, "nr"), ",");
+  print "array case-folded:          " . joinv(sort(words, "c"), ",");
+  print "array case-folded reversed: " . joinv(sort(words, "cr"), ",");
+  print "array function:             " . joinv(sort(ints, func(a,b) {return a % 3 <=> b % 3}), ",");
+  print "map by value:               " . joink(sort(remainders, "v"), ",");
+  print "map by value reversed:      " . joink(sort(remainders, "vr"), ",");
+  print "map function:               " . joink(sort(remainders, func(ak,av,bk,bv) {return bv <=> av}), ",");
+  print "sort_collection:            " . joinv(sort_collection(numbers), ",");
+}

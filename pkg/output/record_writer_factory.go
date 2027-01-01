@@ -24,10 +24,14 @@ func Create(writerOptions *cli.TWriterOptions) (IRecordWriter, error) {
 		return NewRecordWriterYAML(writerOptions)
 	case "dcf":
 		return NewRecordWriterDCF(writerOptions)
+	case "recutils":
+		return NewRecordWriterREC(writerOptions)
 	case "md":
 		return NewRecordWriterMarkdown(writerOptions)
 	case "markdown":
 		return NewRecordWriterMarkdown(writerOptions)
+	case "box":
+		return NewRecordWriterBox(writerOptions)
 	case "nidx":
 		return NewRecordWriterNIDX(writerOptions)
 	case "pprint":

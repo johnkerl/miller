@@ -1,0 +1,1 @@
+mlr --csv cat --start 2 --step 2 -N "" -g group ${CASEDIR}/input.csv

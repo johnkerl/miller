@@ -2,7 +2,10 @@ package bifs
 
 import (
 	"fmt"
+	"math"
 	"regexp"
+	"strings"
+	"sync"
 	"time"
 
 	strptime "github.com/johnkerl/miller/v6/pkg/pbnjay-strptime"
@@ -59,18 +62,18 @@ func BIF_sec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_nsec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
-	intValue, errValue := input1.GetIntValueOrError("nsec2gmt")
-	if errValue != nil {
-		return errValue
+	intValue, ok := input1.GetIntValue()
+	if !ok {
+		return input1
 	}
 	numDecimalPlaces := 0
 	return mlrval.FromString(lib.Nsec2GMT(intValue, numDecimalPlaces))
 }
 
 func BIF_sec2gmt_binary(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
-	floatValue, errValue := input1.GetNumericToFloatValueOrError("sec2gmt")
-	if errValue != nil {
-		return errValue
+	floatValue, isNumeric := input1.GetNumericToFloatValue()
+	if !isNumeric {
+		return input1
 	}
 	numDecimalPlaces, errValue := input2.GetIntValueOrError("sec2gmt")
 	if errValue != nil {
@@ -146,7 +149,7 @@ func BIF_sec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.Ml
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -166,7 +169,7 @@ func BIF_nsec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -270,7 +273,7 @@ func BIF_strftime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 		return errValue
 	}
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -283,7 +286,7 @@ func BIF_strfntime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -319,15 +322,7 @@ func strftimeHelper(
 		inputTime = lib.EpochSecondsToGMT(epochSeconds)
 	}
 
-	// Convert argument 2 to a strftime format string.
-	//
-	// Miller fractional-second formats are like "%6S", and were so in the C
-	// implementation. However, in the strftime package we're using in the Go
-	// port, extension-formats are only a single byte so we need to rewrite
-	// them to "%6".
-	formatString := extensionRegex.ReplaceAllString(input2.AcquireStringValue(), "$1")
-
-	formatter, err := strftime.New(formatString, strftimeExtensions)
+	formatter, err := getStrftimeFormatter(input2.AcquireStringValue())
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -366,15 +361,7 @@ func strfntimeHelper(
 		inputTime = lib.EpochNanosecondsToGMT(epochNanoseconds)
 	}
 
-	// Convert argument 2 to a strfntime format string.
-	//
-	// Miller fractional-second formats are like "%6S", and were so in the C
-	// implementation. However, in the strfntime package we're using in the Go
-	// port, extension-formats are only a single byte so we need to rewrite
-	// them to "%6".
-	formatString := extensionRegex.ReplaceAllString(input2.AcquireStringValue(), "$1")
-
-	formatter, err := strftime.New(formatString, strftimeExtensions)
+	formatter, err := getStrftimeFormatter(input2.AcquireStringValue())
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -382,6 +369,41 @@ func strfntimeHelper(
 	outputString := formatter.FormatString(inputTime)
 
 	return mlrval.FromString(outputString)
+}
+
+var strftimeFormatters = make(map[string]*strftime.Strftime)
+var strftimeFormattersMutex sync.Mutex
+
+// Format strings can come from record fields, so there is no limit on how many there are.
+const strftimeFormattersMaxSize = 1000
+
+// getStrftimeFormatter keeps the formatters, since creating one takes longer than using it.
+func getStrftimeFormatter(millerFormat string) (*strftime.Strftime, error) {
+	strftimeFormattersMutex.Lock()
+	formatter, ok := strftimeFormatters[millerFormat]
+	strftimeFormattersMutex.Unlock()
+	if ok {
+		return formatter, nil
+	}
+
+	// Formats from record fields are slices of the input line, so don't keep that in memory.
+	millerFormat = strings.Clone(millerFormat)
+
+	// Miller fractional-second formats are like "%6S", and were so in the C
+	// implementation. However, in the strftime package we're using in the Go
+	// port, extension-formats are only a single byte so we need to rewrite
+	// them to "%6".
+	formatString := extensionRegex.ReplaceAllString(millerFormat, "$1")
+
+	formatter, err := strftime.New(formatString, strftimeExtensions)
+	if err == nil {
+		strftimeFormattersMutex.Lock()
+		if len(strftimeFormatters) < strftimeFormattersMaxSize {
+			strftimeFormatters[millerFormat] = formatter
+		}
+		strftimeFormattersMutex.Unlock()
+	}
+	return formatter, err
 }
 
 // This is support for %1S .. %9S in format strings, using github.com/lestrrat-go/strftime.
@@ -424,7 +446,7 @@ func init() {
 		return specificationHelper(b, t, "%07d", 100)
 	})
 	appender8 := strftime.AppendFunc(func(b []byte, t time.Time) []byte {
-		return specificationHelper(b, t, "%09d", 10)
+		return specificationHelper(b, t, "%08d", 10)
 	})
 	appender9 := strftime.AppendFunc(func(b []byte, t time.Time) []byte {
 		return specificationHelper(b, t, "%09d", 1)
@@ -464,6 +486,94 @@ func init() {
 	strftimeExtensions = strftime.WithSpecificationSet(ss)
 }
 
+// civilDaysBetween counts the days between two calendar dates, both taken at
+// midnight UTC. Both Unix values are multiples of 86400 (Unix time has no leap
+// seconds) so the division is exact even for negative differences.
+func civilDaysBetween(y1 int, m1 time.Month, d1, y2 int, m2 time.Month, d2 int) int64 {
+	t1 := time.Date(y1, m1, d1, 0, 0, 0, 0, time.UTC)
+	t2 := time.Date(y2, m2, d2, 0, 0, 0, 0, time.UTC)
+	return (t2.Unix() - t1.Unix()) / 86400
+}
+
+// BIF_datediff implements datediff(start, end, unit) in the manner of the
+// DATEDIF function in spreadsheet programs. Arguments 1 and 2 are int/float
+// seconds since the epoch; argument 3 is one of the unit strings "y", "m",
+// "d", "ym", "yd", or "md" (case-insensitive). Differences are computed on
+// calendar dates in GMT, ignoring any time-of-day parts. Unlike the
+// spreadsheet versions, which error when start is after end, the result is
+// negated in that case.
+func BIF_datediff(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
+	startSeconds, errValue := input1.GetNumericToFloatValueOrError("datediff")
+	if errValue != nil {
+		return errValue
+	}
+	endSeconds, errValue := input2.GetNumericToFloatValueOrError("datediff")
+	if errValue != nil {
+		return errValue
+	}
+	unit, errValue := input3.GetStringValueOrError("datediff")
+	if errValue != nil {
+		return errValue
+	}
+
+	startTime := lib.EpochSecondsToGMT(startSeconds)
+	endTime := lib.EpochSecondsToGMT(endSeconds)
+
+	sign := int64(1)
+	if startTime.After(endTime) {
+		startTime, endTime = endTime, startTime
+		sign = -1
+	}
+
+	y1, m1, d1 := startTime.Date()
+	y2, m2, d2 := endTime.Date()
+
+	completeMonths := int64((y2-y1)*12 + int(m2) - int(m1))
+	if d2 < d1 {
+		completeMonths--
+	}
+	completeYears := int64(y2 - y1)
+	if m2 < m1 || (m2 == m1 && d2 < d1) {
+		completeYears--
+	}
+
+	var result int64
+	switch strings.ToLower(unit) {
+	case "d":
+		result = civilDaysBetween(y1, m1, d1, y2, m2, d2)
+	case "m":
+		result = completeMonths
+	case "y":
+		result = completeYears
+	case "ym":
+		result = completeMonths - 12*completeYears
+	case "md":
+		if d2 >= d1 {
+			result = int64(d2 - d1)
+		} else {
+			// Borrow from the month preceding the end month; time.Date
+			// normalizes month zero to December of the prior year. As in the
+			// spreadsheet implementations, this can go negative when the
+			// start day-of-month exceeds the length of that preceding month.
+			result = civilDaysBetween(y2, m2-1, d1, y2, m2, d2)
+		}
+	case "yd":
+		// Advance the start date's year to put it within one year at or
+		// before the end date.
+		anchorYear := y2
+		if m1 > m2 || (m1 == m2 && d1 > d2) {
+			anchorYear--
+		}
+		result = civilDaysBetween(anchorYear, m1, d1, y2, m2, d2)
+	default:
+		return mlrval.FromErrorString(
+			`datediff: unit argument must be one of "y", "m", "d", "ym", "yd", "md"; got "` + unit + `"`,
+		)
+	}
+
+	return mlrval.FromInt(sign * result)
+}
+
 // Argument 1 is formatted date string like "2021-03-04 02:59:50".
 // Argument 2 is format string like "%Y-%m-%d %H:%M:%S".
 func BIF_strptime(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
@@ -496,9 +606,21 @@ func bif_strptime_unary_aux(input1, input2 *mlrval.Mlrval, doLocal, produceNanos
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
-	return mlrval.FromFloat(float64(t.UnixNano()) / 1.0e9)
+	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
+}
+
+var minUnixNanoTime = time.Unix(0, math.MinInt64)
+var maxUnixNanoTime = time.Unix(0, math.MaxInt64)
+
+// unixNanoOrError returns t as integer nanoseconds since the epoch, or an error when t is too far from the
+// epoch for int64 nanoseconds (before 1677-09-21 or after 2262-04-11), where t.UnixNano() would wrap around.
+func unixNanoOrError(t time.Time) *mlrval.Mlrval {
+	if t.Before(minUnixNanoTime) || t.After(maxUnixNanoTime) {
+		return mlrval.FromError(fmt.Errorf("time %s is outside the int64 nanosecond range", t.Format(time.RFC3339Nano)))
+	}
+	return mlrval.FromInt(t.UnixNano())
 }
 
 // Argument 1 is formatted date string like "2021-03-04T02:59:50Z".
@@ -549,9 +671,9 @@ func bif_strptime_binary_aux(input1, input2 *mlrval.Mlrval, doLocal, produceNano
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
-	return mlrval.FromFloat(float64(t.UnixNano()) / 1.0e9)
+	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
 }
 
 func BIF_strptime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
@@ -585,7 +707,7 @@ func bif_strptime_local_ternary_aux(input1, input2, input3 *mlrval.Mlrval, produ
 	formatString := input2.AcquireStringValue()
 	locationString := input3.AcquireStringValue()
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -596,7 +718,7 @@ func bif_strptime_local_ternary_aux(input1, input2, input3 *mlrval.Mlrval, produ
 	}
 
 	if produceNanoseconds {
-		return mlrval.FromInt(t.UnixNano())
+		return unixNanoOrError(t)
 	}
-	return mlrval.FromFloat(float64(t.UnixNano()) / 1.0e9)
+	return mlrval.FromFloat(float64(t.Unix()) + float64(t.Nanosecond())/1.0e9)
 }

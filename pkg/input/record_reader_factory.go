@@ -26,6 +26,8 @@ func Create(readerOptions *cli.TReaderOptions, recordsPerBatch int64) (IRecordRe
 		return NewRecordReaderMarkdown(readerOptions, recordsPerBatch)
 	case "markdown":
 		return NewRecordReaderMarkdown(readerOptions, recordsPerBatch)
+	case "box":
+		return NewRecordReaderBox(readerOptions, recordsPerBatch)
 	case "pprint":
 		return NewRecordReaderPPRINT(readerOptions, recordsPerBatch)
 	case "tsv":
@@ -34,6 +36,8 @@ func Create(readerOptions *cli.TReaderOptions, recordsPerBatch int64) (IRecordRe
 		return NewRecordReaderXTAB(readerOptions, recordsPerBatch)
 	case "dcf":
 		return NewRecordReaderDCF(readerOptions, recordsPerBatch)
+	case "recutils":
+		return NewRecordReaderREC(readerOptions, recordsPerBatch)
 	case "gen":
 		return NewPseudoReaderGen(readerOptions, recordsPerBatch)
 	default:

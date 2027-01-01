@@ -1,0 +1,8 @@
+$sec2gmt1 = sec2gmt($t, 1);
+$sec2gmt3 = sec2gmt($t, 3);
+$sec2localtime6 = sec2localtime($t, 6, "Asia/Istanbul");
+$strftime3 = strftime($t, "%Y-%m-%dT%H:%M:%3SZ");
+$strftime6 = strftime($t, "%Y-%m-%dT%H:%M:%6SZ");
+$strftime9 = strftime($t, "%Y-%m-%dT%H:%M:%9SZ");
+$strftime_local3 = strftime_local($t, "%Y-%m-%d %H:%M:%3S %z", "Asia/Istanbul");
+$roundtrip = strptime($strftime6, "%Y-%m-%dT%H:%M:%SZ");
