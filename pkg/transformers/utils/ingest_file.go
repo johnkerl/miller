@@ -15,8 +15,7 @@ func IngestFileToSlice(
 	fileName string,
 	readerOptions *cli.TReaderOptions,
 ) ([]*types.RecordAndContext, error) {
-	// TODO: perhaps increase recordsPerBatch
-	recordReader, err := input.Create(readerOptions, 1)
+	recordReader, err := input.Create(readerOptions, readerOptions.RecordsPerBatch)
 	if err != nil {
 		return nil, err
 	}
