@@ -71,9 +71,9 @@ func BIF_nsec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_sec2gmt_binary(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
-	floatValue, errValue := input1.GetNumericToFloatValueOrError("sec2gmt")
-	if errValue != nil {
-		return errValue
+	floatValue, isNumeric := input1.GetNumericToFloatValue()
+	if !isNumeric {
+		return input1
 	}
 	numDecimalPlaces, errValue := input2.GetIntValueOrError("sec2gmt")
 	if errValue != nil {
