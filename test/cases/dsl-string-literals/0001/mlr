@@ -1,0 +1,35 @@
+end {
+  # Characters outside the BMP: "👍"
+  print "a👍b";
+  print strlen("👍");
+  print format("{}👍", "é");
+  print gsub("abc👍", "👍", "+1");
+  print "ABC👍" =~ "c👍$"i;
+  @{x👍} = 3;
+  print @{x👍};
+
+  # Regex escapes
+  print sub("abc", "\Aa", "X");
+  print sub("abc", "c\z", "X");
+  print gsub("éa1", "\pL", "X");
+  print gsub("éa1", "\p{L}", "X");
+  print gsub("éa1", "\P{L}", "X");
+  print gsub("ab cd", "\Bb", "X");
+  print sub("ABC", "\Aa"i, "X");
+  print any(["abc"], func(e) { return e =~ "\Aabc\z" });
+
+  # Escapes kept, or replaced, in non-regex strings
+  print "\A\z\p{L}";
+  print "\u12 \u00e9 \U0001F44D \x4 \x41";
+  print strlen("\a\v");
+
+  # Backslashes and double quotes at end of string
+  print "a\\";
+  print "a\"";
+  print "a\.";
+  print "a\\" . "b";
+
+  # Multi-line string
+  print "line 1
+line 2 # not a comment";
+}

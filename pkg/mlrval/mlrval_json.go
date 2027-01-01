@@ -100,11 +100,7 @@ var errPrematureEOF = errors.New("JSON parser: unexpected premature EOF")
 
 func (mv *Mlrval) UnmarshalJSON(inputBytes []byte) error {
 	*mv = *FromPending()
-	decoder := json.NewDecoder(bytes.NewReader(inputBytes))
-	pmv, eof, err := MlrvalDecodeFromJSON(decoder)
-	if eof {
-		return fmt.Errorf("JSON parser: unexpected premature EOF")
-	}
+	pmv, err := TryUnmarshalJSON(inputBytes)
 	if err != nil {
 		return err
 	}
@@ -116,9 +112,16 @@ func TryUnmarshalJSON(inputBytes []byte) (pmv *Mlrval, err error) {
 	decoder := json.NewDecoder(bytes.NewReader(inputBytes))
 	pmv, eof, err := MlrvalDecodeFromJSON(decoder)
 	if eof {
-		err = fmt.Errorf("JSON parser: unexpected premature EOF")
+		return nil, errPrematureEOF
 	}
-	return pmv, err
+	if err != nil {
+		return nil, err
+	}
+	// The decoder stops after one value, e.g. after the 2023 in 2023-01-05.
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("JSON parser: unexpected text after JSON value")
+	}
+	return pmv, nil
 }
 
 func MlrvalDecodeFromJSON(decoder *json.Decoder) (

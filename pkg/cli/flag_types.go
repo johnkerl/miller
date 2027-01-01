@@ -169,22 +169,129 @@ func (ft *FlagTable) Parse(
 				// meaningful to read during its own call.
 				oInputFileFormat := options.ReaderOptions.InputFileFormat
 				oOutputFileFormat := options.WriterOptions.OutputFileFormat
+				oInputFormatSetByFlag := options.ReaderOptions.inputFormatSetByFlag
+				oOutputFormatSetByFlag := options.WriterOptions.outputFormatSetByFlag
+				oIFSRegex := options.ReaderOptions.IFSRegex
+				oIPSRegex := options.ReaderOptions.IPSRegex
+
+				oIFSWasSpecified := options.ReaderOptions.ifsWasSpecified
+				oIPSWasSpecified := options.ReaderOptions.ipsWasSpecified
+				oIRSWasSpecified := options.ReaderOptions.irsWasSpecified
+				oAllowRepeatIFSWasSpecified := options.ReaderOptions.allowRepeatIFSWasSpecified
+				oOFSWasSpecified := options.WriterOptions.ofsWasSpecified
+				oOPSWasSpecified := options.WriterOptions.opsWasSpecified
+				oORSWasSpecified := options.WriterOptions.orsWasSpecified
+
 				options.ReaderOptions.inputFormatBeforeThisFlag = oInputFileFormat
 				options.WriterOptions.outputFormatBeforeThisFlag = oOutputFileFormat
 				options.ReaderOptions.InputFileFormat = ""
 				options.WriterOptions.OutputFileFormat = ""
+				options.ReaderOptions.ifsWasSpecified = false
+				options.ReaderOptions.ipsWasSpecified = false
+				options.ReaderOptions.irsWasSpecified = false
+				options.ReaderOptions.allowRepeatIFSWasSpecified = false
+				options.WriterOptions.ofsWasSpecified = false
+				options.WriterOptions.opsWasSpecified = false
+				options.WriterOptions.orsWasSpecified = false
+
 				if err := flag.parser(args, argc, pargi, options); err != nil {
+					options.ReaderOptions.InputFileFormat = oInputFileFormat
+					options.WriterOptions.OutputFileFormat = oOutputFileFormat
+					options.ReaderOptions.ifsWasSpecified = oIFSWasSpecified
+					options.ReaderOptions.ipsWasSpecified = oIPSWasSpecified
+					options.ReaderOptions.irsWasSpecified = oIRSWasSpecified
+					options.ReaderOptions.allowRepeatIFSWasSpecified = oAllowRepeatIFSWasSpecified
+					options.WriterOptions.ofsWasSpecified = oOFSWasSpecified
+					options.WriterOptions.opsWasSpecified = oOPSWasSpecified
+					options.WriterOptions.orsWasSpecified = oORSWasSpecified
 					return false, err
 				}
 				if options.ReaderOptions.InputFileFormat == "" {
 					options.ReaderOptions.InputFileFormat = oInputFileFormat
+					options.ReaderOptions.ifsWasSpecified = options.ReaderOptions.ifsWasSpecified || oIFSWasSpecified
+					options.ReaderOptions.ipsWasSpecified = options.ReaderOptions.ipsWasSpecified || oIPSWasSpecified
+					options.ReaderOptions.irsWasSpecified = options.ReaderOptions.irsWasSpecified || oIRSWasSpecified
+					options.ReaderOptions.allowRepeatIFSWasSpecified = options.ReaderOptions.allowRepeatIFSWasSpecified || oAllowRepeatIFSWasSpecified
 				} else {
 					options.ReaderOptions.inputFormatSetByFlag = flag.name
+					if oInputFormatSetByFlag == "" {
+						// First explicit input format flag: preserve separator
+						// flags that appeared before it (e.g. `--ifs ';' --csv`),
+						// unless this compound format flag sets that separator
+						// itself (e.g. `--ifs-regex spaces --itsvlite`).
+						if options.ReaderOptions.ifsWasSpecified {
+							if options.ReaderOptions.IFSRegex == oIFSRegex {
+								options.ReaderOptions.IFSRegex = nil
+							}
+						} else {
+							options.ReaderOptions.ifsWasSpecified = oIFSWasSpecified
+						}
+						if options.ReaderOptions.ipsWasSpecified {
+							if options.ReaderOptions.IPSRegex == oIPSRegex {
+								options.ReaderOptions.IPSRegex = nil
+							}
+						} else {
+							options.ReaderOptions.ipsWasSpecified = oIPSWasSpecified
+						}
+						if !options.ReaderOptions.irsWasSpecified {
+							options.ReaderOptions.irsWasSpecified = oIRSWasSpecified
+						}
+						if !options.ReaderOptions.allowRepeatIFSWasSpecified {
+							options.ReaderOptions.allowRepeatIFSWasSpecified = oAllowRepeatIFSWasSpecified
+						}
+					} else {
+						// Subsequent input format flag overrides an earlier one
+						// (from .mlrrc or an earlier CLI flag): reset reader
+						// separators not set by this flag so FinalizeReaderOptions
+						// applies the new format's defaults.
+						if !options.ReaderOptions.ifsWasSpecified {
+							options.ReaderOptions.IFS = ","
+							options.ReaderOptions.IFSRegex = nil
+						} else if options.ReaderOptions.IFSRegex == oIFSRegex {
+							options.ReaderOptions.IFSRegex = nil
+						}
+						if !options.ReaderOptions.ipsWasSpecified {
+							options.ReaderOptions.IPS = "="
+							options.ReaderOptions.IPSRegex = nil
+						} else if options.ReaderOptions.IPSRegex == oIPSRegex {
+							options.ReaderOptions.IPSRegex = nil
+						}
+						if !options.ReaderOptions.irsWasSpecified {
+							options.ReaderOptions.IRS = "\n"
+						}
+						if !options.ReaderOptions.allowRepeatIFSWasSpecified {
+							options.ReaderOptions.AllowRepeatIFS = false
+						}
+					}
 				}
 				if options.WriterOptions.OutputFileFormat == "" {
 					options.WriterOptions.OutputFileFormat = oOutputFileFormat
+					options.WriterOptions.ofsWasSpecified = options.WriterOptions.ofsWasSpecified || oOFSWasSpecified
+					options.WriterOptions.opsWasSpecified = options.WriterOptions.opsWasSpecified || oOPSWasSpecified
+					options.WriterOptions.orsWasSpecified = options.WriterOptions.orsWasSpecified || oORSWasSpecified
 				} else {
 					options.WriterOptions.outputFormatSetByFlag = flag.name
+					if oOutputFormatSetByFlag == "" {
+						if !options.WriterOptions.ofsWasSpecified {
+							options.WriterOptions.ofsWasSpecified = oOFSWasSpecified
+						}
+						if !options.WriterOptions.opsWasSpecified {
+							options.WriterOptions.opsWasSpecified = oOPSWasSpecified
+						}
+						if !options.WriterOptions.orsWasSpecified {
+							options.WriterOptions.orsWasSpecified = oORSWasSpecified
+						}
+					} else {
+						if !options.WriterOptions.ofsWasSpecified {
+							options.WriterOptions.OFS = ","
+						}
+						if !options.WriterOptions.opsWasSpecified {
+							options.WriterOptions.OPS = "="
+						}
+						if !options.WriterOptions.orsWasSpecified {
+							options.WriterOptions.ORS = "\n"
+						}
+					}
 				}
 				nargi := *pargi
 				return nargi > oargi, nil
