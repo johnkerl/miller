@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
-	"github.com/johnkerl/miller/v6/pkg/input"
 	"github.com/johnkerl/miller/v6/pkg/lib"
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
 	"github.com/johnkerl/miller/v6/pkg/transformers/utils"
@@ -532,92 +531,40 @@ func (tr *TransformerJoin) outputLeftUnpaireds(
 
 // This is for the half-streaming case. We ingest the entire left file,
 // matching each right record against those.
-//
-// Note: this logic is very similar to that in stream.go, which is what
-// processes the main/right files.
 
 func (tr *TransformerJoin) ingestLeftFile() error {
-	readerOpts := &tr.opts.joinFlagOptions.ReaderOptions
-
-	// Instantiate the record-reader
-	// TODO: perhaps increase recordsPerBatch, and/or refactor
-	recordReader, err := input.Create(readerOpts, 1)
+	leftrecsAndContexts, err := utils.IngestFileToSlice(
+		tr.opts.leftFileName, &tr.opts.joinFlagOptions.ReaderOptions,
+	)
 	if err != nil {
 		return err
 	}
 
-	// Set the initial context for the left-file.
-	//
-	// Since Go is concurrent, the context struct needs to be duplicated and
-	// passed through the channels along with each record.
-	initialContext := types.NewNilContext()
-	initialContext.UpdateForStartOfFile(tr.opts.leftFileName)
+	// Bucket the records by their join-field values.  E.g. if the join-field is
+	// "id" then put all records with id=1 in one bucket, all those with id=2 in
+	// another bucket, etc. And any records lacking an "id" field go into the
+	// unpairable list.
+	for _, leftrecAndContext := range leftrecsAndContexts {
+		leftrec := utils.KeepLeftFieldNames(leftrecAndContext.Record, tr.leftKeepFieldNameSet)
+		leftrecAndContext.Record = leftrec
 
-	// Set up channels for the record-reader.
-	readerChannel := make(chan []*types.RecordAndContext, 2) // list of *types.RecordAndContext
-	errorChannel := make(chan error, 1)
-	downstreamDoneChannel := make(chan bool, 1)
-
-	// Start the record reader.
-	// TODO: prepipe
-	leftFileNameArray := [1]string{tr.opts.leftFileName}
-	go recordReader.Read(leftFileNameArray[:], *initialContext, readerChannel, errorChannel, downstreamDoneChannel)
-
-	// Ingest parsed records and bucket them by their join-field values.  E.g.
-	// if the join-field is "id" then put all records with id=1 in one bucket,
-	// all those with id=2 in another bucket, etc. And any records lacking an
-	// "id" field go into the unpairable list.
-	done := false
-	for !done {
-		select {
-
-		case err := <-errorChannel:
-			return err
-
-		case leftrecsAndContexts := <-readerChannel:
-			// TODO: temp for batch-reader refactor
-			lib.InternalCodingErrorIf(len(leftrecsAndContexts) != 1)
-			leftrecAndContext := leftrecsAndContexts[0]
-			leftrecAndContext.Record = utils.KeepLeftFieldNames(leftrecAndContext.Record, tr.leftKeepFieldNameSet)
-
-			if leftrecAndContext.EndOfStream {
-				// The record-reader may have sent an error (e.g. the left file
-				// is missing or unreadable) immediately before its end-of-stream
-				// marker. Since those are separate channels, the select can see
-				// the end-of-stream marker first -- so, check the error channel
-				// before declaring the ingest complete.
-				select {
-				case err := <-errorChannel:
-					return err
-				default:
-				}
-				done = true
-				break // breaks the switch, not the for, in Golang
+		groupingKey, leftFieldValues, ok := leftrec.GetSelectedValuesAndJoined(
+			tr.opts.leftJoinFieldNames,
+		)
+		if ok && tr.opts.ignoreEmptyJoinFields && anyValueIsEmpty(leftFieldValues) {
+			ok = false
+		}
+		if ok {
+			bucket := tr.leftBucketsByJoinFieldValues.Get(groupingKey)
+			if bucket == nil { // New key-field-value: new bucket and hash-map entry
+				bucket := utils.NewJoinBucket(leftFieldValues)
+				bucket.RecordsAndContexts = append(bucket.RecordsAndContexts, leftrecAndContext)
+				tr.leftBucketsByJoinFieldValues.Put(groupingKey, bucket)
+			} else { // Previously seen key-field-value: append record to bucket
+				bucket.RecordsAndContexts = append(bucket.RecordsAndContexts, leftrecAndContext)
 			}
-			leftrec := leftrecAndContext.Record
-			if leftrec == nil {
-				// E.g. the only payload is OutputString or EndOfStream
-				continue
-			}
-
-			groupingKey, leftFieldValues, ok := leftrec.GetSelectedValuesAndJoined(
-				tr.opts.leftJoinFieldNames,
-			)
-			if ok && tr.opts.ignoreEmptyJoinFields && anyValueIsEmpty(leftFieldValues) {
-				ok = false
-			}
-			if ok {
-				bucket := tr.leftBucketsByJoinFieldValues.Get(groupingKey)
-				if bucket == nil { // New key-field-value: new bucket and hash-map entry
-					bucket := utils.NewJoinBucket(leftFieldValues)
-					bucket.RecordsAndContexts = append(bucket.RecordsAndContexts, leftrecAndContext)
-					tr.leftBucketsByJoinFieldValues.Put(groupingKey, bucket)
-				} else { // Previously seen key-field-value: append record to bucket
-					bucket.RecordsAndContexts = append(bucket.RecordsAndContexts, leftrecAndContext)
-				}
-			} else {
-				tr.leftUnpairableRecordsAndContexts = append(tr.leftUnpairableRecordsAndContexts, leftrecAndContext)
-			}
+		} else {
+			tr.leftUnpairableRecordsAndContexts = append(tr.leftUnpairableRecordsAndContexts, leftrecAndContext)
 		}
 	}
 	return nil
@@ -733,22 +680,25 @@ func (tr *TransformerJoin) emitLeftUnpairedBuckets(
 func (tr *TransformerJoin) transformLeftUnpairedRecord(
 	inrecAndContext *types.RecordAndContext,
 ) *types.RecordAndContext {
-	return tr.transformUnpairedRecord(
-		inrecAndContext, tr.opts.leftJoinFieldNames, tr.opts.leftPrefix,
+	return transformUnpairedRecord(
+		inrecAndContext, tr.opts.leftJoinFieldNames, tr.opts.outputJoinFieldNames, tr.opts.leftPrefix,
 	)
 }
 
 func (tr *TransformerJoin) transformRightUnpairedRecord(
 	inrecAndContext *types.RecordAndContext,
 ) *types.RecordAndContext {
-	return tr.transformUnpairedRecord(
-		inrecAndContext, tr.opts.rightJoinFieldNames, tr.opts.rightPrefixForFile(inrecAndContext.Context.FILENUM),
+	return transformUnpairedRecord(
+		inrecAndContext, tr.opts.rightJoinFieldNames, tr.opts.outputJoinFieldNames,
+		tr.opts.rightPrefixForFile(inrecAndContext.Context.FILENUM),
 	)
 }
 
-func (tr *TransformerJoin) transformUnpairedRecord(
+// transformUnpairedRecord is shared by join and join-asof.
+func transformUnpairedRecord(
 	inrecAndContext *types.RecordAndContext,
 	joinFieldNames []string,
+	outputJoinFieldNames []string,
 	prefix string,
 ) *types.RecordAndContext {
 	inrec := inrecAndContext.Record
@@ -758,7 +708,7 @@ func (tr *TransformerJoin) transformUnpairedRecord(
 
 	needsRename := false
 	for i, name := range joinFieldNames {
-		if name != tr.opts.outputJoinFieldNames[i] {
+		if name != outputJoinFieldNames[i] {
 			needsRename = true
 			break
 		}
@@ -769,7 +719,7 @@ func (tr *TransformerJoin) transformUnpairedRecord(
 
 	renameMap := make(map[string]string, len(joinFieldNames))
 	for i, name := range joinFieldNames {
-		renameMap[name] = tr.opts.outputJoinFieldNames[i]
+		renameMap[name] = outputJoinFieldNames[i]
 	}
 
 	outrec := mlrval.NewMlrmapAsRecord()

@@ -238,7 +238,7 @@ id,color,shape
 3,green,square
 GENMD-EOF
 
-Note that while `mlr join --help` lists verb-level `--prepipe` and `--prepipex` flags, as of Miller 6 these do not take effect for the left file -- please use one of the recipes above instead.
+Note that while `mlr join --help` lists verb-level `--prepipe` and `--prepipex` flags, as of Miller 6 these do not take effect for the left file -- please use one of the recipes above instead. (They do take effect for [join-asof](reference-verbs.md#join-asof).)
 
 Thanks to @sonicdoe for the process-substitution tip!
 

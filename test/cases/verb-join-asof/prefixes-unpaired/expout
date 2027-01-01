@@ -1,0 +1,5 @@
+time currency r_amount r_note l_rate     l_note
+1    EUR      100      a      -          -
+2    EUR      -        -      0.91000000 open
+4    CAD      -        -      1.32000000 mid
+7    CAD      -        -      1.35000000 close

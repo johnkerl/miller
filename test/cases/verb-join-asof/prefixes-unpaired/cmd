@@ -1,0 +1,1 @@
+mlr --icsv --opprint join-asof -f test/input/asof-quotes.csv -j time -l quote_time -r trade_time -g currency --lg ccy --np --ul --ur --lp l_ --rp r_ then unsparsify test/input/asof-orders.csv

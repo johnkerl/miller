@@ -1,0 +1,1 @@
+mlr --icsv --opprint filter '$time > 5' then join-asof -f test/input/asof-rates.csv -j time then put '$product = $time * $rate' test/input/asof-trades.csv

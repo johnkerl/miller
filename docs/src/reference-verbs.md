@@ -2011,6 +2011,8 @@ Please see https://miller.readthedocs.io/en/latest/reference-verbs#join for more
 including examples.
 </pre>
 
+To pair records by nearest value rather than equal value -- for example, by timestamp -- please see [join-asof](reference-verbs.md#join-asof).
+
 Examples:
 
 Join larger table with IDs with smaller ID-to-name lookup table, showing only paired records:
@@ -2216,6 +2218,201 @@ Use `--ignore-empty` to instead treat an empty-string join-field value as if the
 id,code,color
 4,ff0000,red
 2,00ff00,green
+</pre>
+
+## join-asof
+
+<pre class="pre-highlight-in-pair">
+<b>mlr join-asof --help</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Usage: mlr join-asof [options]
+Joins each record from all file names at the end of the Miller argument list with
+at most one record from the specified left file name: the one whose as-of field,
+such as a timestamp, is nearest. By direction, that is:
+  backward: the last one at or before the right record's value. This is the default.
+  forward:  the first one at or after the right record's value.
+  nearest:  the closest one in either direction; backward if there is a tie.
+This is like merge_asof in pandas, join_asof in Polars, ASOF JOIN in DuckDB and
+ClickHouse, and rolling joins in R's data.table.
+Options:
+-f {left file name}                  Left file name for the join. Required.
+-j {name}                            As-of field name for output. Required. This
+                                     is a single field name: please use -g for
+                                     fields which must match exactly.
+-l {name}                            As-of field name in the left file; defaults
+                                     to the -j value if omitted.
+-r {name}                            As-of field name in the right file(s);
+                                     defaults to the -j value if omitted.
+-g {a,b,c}                           Comma-separated names, for output, of
+                                     fields which must match exactly. The
+                                     nearest left record is then found among
+                                     those having the same values for these
+                                     fields.
+--lg {a,b,c}                         Comma-separated exact-match field names in
+                                     the left file; defaults to -g values if
+                                     omitted.
+--rg {a,b,c}                         Comma-separated exact-match field names in
+                                     the right file(s); defaults to -g values if
+                                     omitted.
+--dir {direction}                    One of backward, forward, or nearest.
+                                     Default backward.
+--strict                             Do not pair records whose as-of values are
+                                     equal.
+--tolerance {number}                 Do not pair records whose as-of values
+                                     differ by more than this.
+--asof-key-field {name}              If supplied, paired output records also
+                                     have the left record's as-of value, in a
+                                     field with this name.
+--lk|--left-keep-field-names {a,b,c} If supplied, this means keep only the
+                                     specified field names from the left file.
+                                     Automatically includes the as-of field name
+                                     and the exact-match field names.
+--lp {text}                          Additional prefix for non-join output field
+                                     names from the left file. Applies to paired
+                                     and unpaired output records.
+--rp {text}                          Additional prefix for non-join output field
+                                     names from the right file(s). Applies to
+                                     paired and unpaired output records.
+--np                                 Do not emit paired records.
+--ul                                 Emit unpaired records from the left file,
+                                     at end of stream.
+--ur                                 Emit unpaired records from the right
+                                     file(s).
+--prepipe {command}                  Shell command to prepipe the left-file
+                                     input through. As in main input options;
+                                     see mlr --help for details. Defaults to the
+                                     main prepipe command, if any.
+--prepipex {command}                 Shell command to prepipe the left-file
+                                     input through (no shell quoting). As in
+                                     main input options; see mlr --help for
+                                     details.
+-h|--help                            Show this message.
+The left file is loaded into memory; the right file(s) are streamed. Neither needs
+to be sorted. If several left records have the same as-of value, the last is used.
+As-of values can be numbers, or strings which sort in time order such as
+2023-01-01T00:00:00Z. Numbers are not paired with strings, and empty values are not
+paired. Only numbers are paired when using --dir nearest or --tolerance.
+File-format options default to those for the right file names on the Miller
+argument list, but may be overridden for the left file, as with the join verb: for
+example, 'mlr --csv ... join-asof --ijson -f ...'. Please see 'mlr join --help'.
+Examples:
+  mlr --csv join-asof -f rates.csv -j time trades.csv
+  mlr --csv join-asof -f rates.csv -j time -g currency --tolerance 60 --ur trades.csv
+  mlr --csv join-asof -f rates.csv -j time -l quote_time -r trade_time --lk rate trades.csv
+</pre>
+
+Where [join](reference-verbs.md#join) pairs records having equal values, `join-asof` pairs each record with the
+_nearest_ one. This is most often used with timestamps: for example, to find which exchange rate was in effect at the
+time of each trade. If you know this as `merge_asof` in pandas, note that the sides are named the other way around: as
+with `mlr join`, the lookup table is the left file, given with `-f`.
+
+Here the rates are only recorded when they change:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint cat data/asof-rates.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time rate
+1    1.0
+4    1.1
+5    1.5
+7    2.0
+9    1.8
+10   1.7
+11   1.9
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint join-asof -f data/asof-rates.csv -j time data/asof-trades.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time rate
+1    1.0
+2    1.0
+3    1.0
+4    1.1
+5    1.5
+6    1.5
+7    2.0
+8    2.0
+9    1.8
+10   1.7
+</pre>
+
+Use `--dir nearest` to look in both directions, and `--asof-key-field` to see which left record was used:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint join-asof --dir nearest --asof-key-field rate_time \</b>
+<b>  -f data/asof-rates.csv -j time data/asof-trades.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time rate_time rate
+1    1         1.0
+2    1         1.0
+3    4         1.1
+4    4         1.1
+5    5         1.5
+6    5         1.5
+7    7         2.0
+8    7         2.0
+9    9         1.8
+10   10        1.7
+</pre>
+
+Use `-g` for fields which must match exactly, such as the currency here:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint cat data/asof-rates-by-currency.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time currency rate
+1    CAD      1.31
+2    EUR      0.91
+4    CAD      1.32
+6    EUR      0.93
+7    CAD      1.35
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint cat data/asof-trades-by-currency.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time currency amount
+1    EUR      100
+3    CAD      200
+5    EUR      300
+6    CAD      400
+8    EUR      500
+8    GBP      600
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint join-asof -f data/asof-rates-by-currency.csv -j time -g currency \</b>
+<b>  data/asof-trades-by-currency.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time currency rate amount
+3    CAD      1.31 200
+5    EUR      0.91 300
+6    CAD      1.32 400
+8    EUR      0.93 500
+</pre>
+
+Use `--tolerance` to leave out rates which are too old, and `--ur` to keep the trades which then have no rate:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint join-asof -f data/asof-rates-by-currency.csv -j time -g currency \</b>
+<b>  --tolerance 2 --ur then unsparsify data/asof-trades-by-currency.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+time currency amount rate
+1    EUR      100    -
+3    CAD      200    1.31
+5    EUR      300    -
+6    CAD      400    1.32
+8    EUR      500    0.93
+8    GBP      600    -
 </pre>
 
 ## json-parse

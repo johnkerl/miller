@@ -165,3 +165,6 @@ Most simple operations such as `mlr put '$z = $x + $y'` are fully streaming.
 ## Half-streaming
 
 The main input files are streamed, but the join file (using `-f`) is loaded into memory at the start.
+
+* [join](reference-verbs.md#join) -- unless `mlr join -s`
+* [join-asof](reference-verbs.md#join-asof)

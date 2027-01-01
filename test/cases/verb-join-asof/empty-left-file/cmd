@@ -1,0 +1,1 @@
+mlr --icsv --opprint join-asof --ur -f test/input/asof-rates-empty.csv -j time test/input/asof-trades.csv
