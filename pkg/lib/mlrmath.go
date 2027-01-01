@@ -85,17 +85,12 @@ func Invqnorm(x float64) float64 {
 	return y
 }
 
-const JACOBI_TOLERANCE = 1e-12
-const JACOBI_MAXITER = 20
-
 // Jacobi real-symmetric eigensolver. Loosely adapted from Numerical Recipes.
 //
 // Note: this is coded for n=2 (to implement PCA linear regression on 2
-// variables) but the algorithm is quite general. Changing from 2 to n is a
-// matter of updating the top and bottom of the function: function signature to
-// take double** matrix, double* eigenvector_1, double* eigenvector_2, and n;
-// create copy-matrix and make-identity matrix functions; free temp matrices at
-// the end; etc.
+// variables). For n=2 a single Jacobi rotation diagonalizes the matrix, so
+// there is no iteration, and no convergence tolerance which would need to be
+// chosen relative to the magnitude of the data.
 
 func GetRealSymmetricEigensystem(
 	matrix [2][2]float64,
@@ -105,76 +100,31 @@ func GetRealSymmetricEigensystem(
 	eigenvector1 [2]float64, // Output: corresponding to dominant eigenvalue
 	eigenvector2 [2]float64, // Output: corresponding to less-dominant eigenvalue
 ) {
-	L := [2][2]float64{
-		{matrix[0][0], matrix[0][1]},
-		{matrix[1][0], matrix[1][1]},
-	}
+	L := matrix
+	// Columns are the eigenvectors.
 	V := [2][2]float64{
 		{1.0, 0.0},
 		{0.0, 1.0},
 	}
-	var P, PT_A [2][2]float64
-	n := 2
 
-	found := false
-	for range JACOBI_MAXITER {
-		sum := 0.0
-		for i := 1; i < n; i++ {
-			for j := 0; j < i; j++ {
-				sum += math.Abs(L[i][j])
-			}
+	if L[0][1] != 0.0 {
+		theta := (L[0][0] - L[1][1]) / (L[0][1] + L[1][0])
+		signTheta := 1.0
+		if theta < 0 {
+			signTheta = -1.0
 		}
-		if math.Abs(sum*sum) < JACOBI_TOLERANCE {
-			found = true
-			break
+		t := signTheta / (math.Abs(theta) + math.Sqrt(theta*theta+1))
+		c := 1.0 / math.Sqrt(t*t+1)
+		s := t * c
+		V = [2][2]float64{
+			{c, -s},
+			{s, c},
 		}
 
-		for p := range n {
-			for q := p + 1; q < n; q++ {
-				numer := L[p][p] - L[q][q]
-				denom := L[p][q] + L[q][p]
-				if math.Abs(denom) < JACOBI_TOLERANCE {
-					continue
-				}
-				theta := numer / denom
-				signTheta := 1.0
-				if theta < 0 {
-					signTheta = -1.0
-				}
-				t := signTheta / (math.Abs(theta) + math.Sqrt(theta*theta+1))
-				c := 1.0 / math.Sqrt(t*t+1)
-				s := t * c
-
-				for pi := range n {
-					for pj := range n {
-						if pi == pj {
-							P[pi][pj] = 1.0
-						} else {
-							P[pi][pj] = 0.0
-						}
-					}
-				}
-				P[p][p] = c
-				P[p][q] = -s
-				P[q][p] = s
-				P[q][q] = c
-
-				// L = P.transpose() * L * P
-				// V = V * P
-				matmul2t(&PT_A, &P, &L)
-				matmul2(&L, &PT_A, &P)
-				matmul2(&V, &V, &P)
-			}
-		}
-	}
-
-	if !found {
-		fmt.Fprintf(os.Stderr,
-			"%s: Jacobi eigensolver: max iterations (%d) exceeded.  Non-symmetric input?\n",
-			"mlr",
-			JACOBI_MAXITER,
-		)
-		os.Exit(1)
+		// L = V.transpose() * L * V
+		var VT_L [2][2]float64
+		matmul2t(&VT_L, &V, &L)
+		matmul2(&L, &VT_L, &V)
 	}
 
 	eigenvalue1 = L[0][0]
