@@ -567,7 +567,7 @@ func (tr *TransformerUniq) transformNumDistinctOnly(
 	} else {
 		outrec := mlrval.NewMlrmapAsRecord()
 		outrec.PutReference(
-			"count",
+			tr.outputFieldName,
 			mlrval.FromInt(tr.countsByGroup.FieldCount),
 		)
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewRecordAndContext(outrec, &inrecAndContext.Context))
