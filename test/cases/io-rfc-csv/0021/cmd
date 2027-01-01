@@ -1,1 +1,1 @@
-mlr --icsv --ojsonl --allow-ragged-csv-input cat ${CASEDIR}/input
+mlr --csv --ifs '，' --ofs '§' cat ${CASEDIR}/input

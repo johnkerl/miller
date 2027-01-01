@@ -315,6 +315,10 @@ func TestTruncatedAndLiteralMismatchInputs(t *testing.T) {
 		{"percent_e_missing_literal", "4", "%eabc"},
 		{"percent_e_partial_literal", " 4ab", "%eabc"},
 		{"percent_e_wrong_literal", "4xxx2024", "%eabc%Y"},
+		{"only_date_separator", "-", "%Y-%m-%d"},
+		{"only_date_separators", "//", "%d/%m/%Y"},
+		{"only_time_separator", ":", "%H:%M"},
+		{"missing_first_field", "-05", "%Y-%m"},
 	}
 
 	loc := time.FixedZone("TEST", 3600)
@@ -476,8 +480,15 @@ func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
 		{"%S before whitespace directive", "1970-01-01 00:00:01.5\t+0000", "%Y-%m-%d %H:%M:%S%t%z", 1500000000},
 		{"%S at end, no fraction", "1970-01-01 00:00:01", "%Y-%m-%d %H:%M:%S", 1000000000},
 		{"%S.%f at end", "1970-01-01 00:00:01.5", "%Y-%m-%d %H:%M:%S.%f", 1500000000},
+		{"%1S before literal", "1970-01-01T00:00:01.5Z", "%FT%H:%M:%1SZ", 1500000000},
+		{"%3S before dot", "1970-01-01T00:00:01.250.", "%FT%H:%M:%3S.", 1250000000},
+		{"%3S before offset", "1970-01-01T01:00:01.007+0100", "%FT%H:%M:%3S%z", 1007000000},
+		{"%3S before year", "21.123201508281333", "%3S%Y%m%d%H%M", 1440768801123000000},
+		{"%3S before month", "197001.2500101", "%Y%3S%m%d", 1250000000},
+		{"%9S at end", "1970-01-01 00:00:01.123456789", "%F %H:%M:%9S", 1123456789},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, Check(tc.format))
 			got, err := Parse(tc.input, tc.format)
 			require.NoError(t, err)
 			assert.Equal(t, time.Unix(0, tc.wantNanos).UTC(), got.UTC())
@@ -492,6 +503,40 @@ func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
 		_, err := Parse(input, "%Y-%m-%d %H:%M:%S")
 		assert.Error(t, err, "input %q", input)
 	}
+}
+
+func TestFractionalSecondPrecision(t *testing.T) {
+	for _, input := range []string{"01", "01.12", "01.1234", "01.12x"} {
+		_, err := Parse(input, "%3S")
+		assert.Error(t, err, "input %q", input)
+	}
+	for _, format := range []string{"%0S", "%10S", "%3", "%3M"} {
+		assert.ErrorIs(t, Check(format), ErrFormatUnsupported)
+		_, err := Parse("01.123", format)
+		assert.ErrorIs(t, err, ErrFormatUnsupported)
+	}
+	_, err := Parse("%3S", "%%3S")
+	require.NoError(t, err)
+}
+
+func TestNanoseconds(t *testing.T) {
+	require.NoError(t, Check("%N"))
+	got, err := Parse("1970-01-01 01:00:00.000000123+0100", "%F %T.%N%z")
+	require.NoError(t, err)
+	assert.True(t, got.Equal(time.Unix(0, 123)))
+
+	got, err = Parse("1234567891970", "%N%Y")
+	require.NoError(t, err)
+	assert.True(t, got.Equal(time.Unix(0, 123456789)))
+
+	for _, input := range []string{"", "12345678", "1234567890", "12345x789", ".12345678"} {
+		_, err := Parse(input, "%N")
+		assert.Error(t, err, "input %q", input)
+	}
+	_, err = Parse("123456789X", "%NZ")
+	assert.Error(t, err)
+	_, err = Parse("%N", "%%N")
+	require.NoError(t, err)
 }
 
 func TestNumericWeekdays(t *testing.T) {
@@ -531,6 +576,76 @@ func TestNumericWeekdays(t *testing.T) {
 			_, err := Parse(c.input, c.format)
 			require.ErrorIs(t, err, ErrFormatMismatch)
 		})
+	}
+}
+
+func TestEpochSeconds(t *testing.T) {
+	assert.NoError(t, Check("%s"))
+
+	location, err := time.LoadLocation("Asia/Istanbul")
+	require.NoError(t, err)
+	t.Setenv("TZ", "America/Sao_Paulo")
+
+	for _, tc := range []struct {
+		input, format string
+		seconds       int64
+		nanoseconds   int64
+	}{
+		{"0", "%s", 0, 0},
+		{"1709552468", "%s", 1709552468, 0},
+		{"-1", "%s", -1, 0},
+		{"9223372036854775807", "%s", 9223372036854775807, 0},
+		{"-9223372036854775808", "%s", -9223372036854775808, 0},
+		{"[1709552468]", "[%s]", 1709552468, 0},
+		{"1709552468%", "%s%%", 1709552468, 0},
+		{"1709552468.25", "%s.%f", 1709552468, 250000000},
+		{"1709552468.000000123", "%s.%N", 1709552468, 123},
+		{"1709552468", "%s.%f", 1709552468, 0},
+		{"1709552468.25 UTC", "%s.%f UTC", 1709552468, 250000000},
+		{"1709552468 UTC", "%s.%f UTC", 1709552468, 0},
+		{"at 1709552468.25", "at %s.%f", 1709552468, 250000000},
+		// As with strftime, the fraction counts forward from the whole seconds.
+		{"-1.5", "%s.%f", -1, 500000000},
+		// Other fields are parsed but don't change the result.
+		{"1709552468 1999", "%s%n%Y", 1709552468, 0},
+		{"1999-12-31 1709552468 +0300", "%F %s %z", 1709552468, 0},
+		{"Monday 1709552468 March", "%A %s %B", 1709552468, 0},
+		{"1709552468 08.25", "%s %S", 1709552468, 250000000},
+	} {
+		want := time.Unix(tc.seconds, tc.nanoseconds)
+		got, err := Parse(tc.input, tc.format)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+
+		// Seconds since the epoch don't depend on the timezone.
+		got, err = ParseLocal(tc.input, tc.format)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+
+		got, err = ParseLocation(tc.input, tc.format, location)
+		require.NoError(t, err, "%q %q", tc.input, tc.format)
+		assert.True(t, want.Equal(got), "%q %q: got %v", tc.input, tc.format, got)
+	}
+
+	for _, tc := range []struct{ input, format string }{
+		{"", "%s"},
+		{"-", "%s"},
+		{"--1", "%s"},
+		{"+1", "%s"},
+		{" 1", "%s"},
+		{"abc", "%s"},
+		{"12x", "%s"},
+		{"1.5", "%s"},
+		{"12", "%sx"},
+		{"9223372036854775808", "%s"},
+		{"-9223372036854775809", "%s"},
+		{"1709552468 13", "%s %m"},
+		{"1.123", "%s.%N"},
+		{"012345678", "%s%N"},
+		{"-012345678", "%s%N"},
+	} {
+		_, err := Parse(tc.input, tc.format)
+		assert.Error(t, err, "%q %q", tc.input, tc.format)
 	}
 }
 

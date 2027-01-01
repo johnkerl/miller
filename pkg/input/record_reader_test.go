@@ -19,6 +19,10 @@ func TestHeaderFieldNames(t *testing.T) {
 		{"repeated", []string{"name", "4", "4"}, true, []string{"name", "4", "4_2"}},
 		{"three times", []string{"a", "a", "a"}, true, []string{"a", "a_2", "a_3"}},
 		{"suffix already taken", []string{"a", "a_2", "a"}, true, []string{"a", "a_2", "a_3"}},
+		{"suffix taken first", []string{"a_2", "a", "a"}, true, []string{"a_2", "a", "a_3"}},
+		{"suffix taken later", []string{"a", "a", "a_2"}, true, []string{"a", "a_2", "a_2_2"}},
+		{"suffix taken midway", []string{"a", "a", "a_3", "a", "a"}, true, []string{"a", "a_2", "a_3", "a_4", "a_5"}},
+		{"blanks", []string{"id", "", "", ""}, true, []string{"id", "", "_2", "_3"}},
 		{"no dedupe", []string{"a", "b", "a"}, false, []string{"a", "b"}},
 	}
 	for _, testCase := range testCases {

@@ -1,0 +1,7 @@
+$literal = 0b1011;
+$sum = 0b1011 + 1;
+$negative = -0b101 + 0;
+$mask = $x & 0b110;
+$same = $x == 0b101;
+$formatted = fmtnum(0b11111111, "%x");
+$index = [10, 20, 30][0b10];
