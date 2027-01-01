@@ -35,6 +35,32 @@ Options:
 -h|--help Show this message.
 
 ================================================================
+bootstrap-ci
+Usage: mlr bootstrap-ci [options]
+Computes bootstrap confidence intervals for statistics of given fields,
+accumulated across the input record stream: values are resampled with
+replacement many times, the statistic is computed on each resample, and the
+confidence interval is taken from percentiles of the resampled statistics.
+For each value field and statistic, outputs the full-data statistic in
+{field}_{stat}, along with confidence-interval endpoints in {field}_{stat}_lo
+and {field}_{stat}_hi. Use mlr --seed for reproducible results.
+See also mlr bootstrap and mlr stats1.
+Options:
+-a {mean,...} Names of statistics to bootstrap: one or more of the listed
+              values, as in mlr stats1 -a. Also accepts median (same as p50) and
+              percentiles p{n} for n in 0..100. Defaults to mean.
+-f {a,b,c}    Value-field names on which to compute statistics. Required.
+-g {d,e,f}    Optional group-by-field names.
+-n {n}        Number of bootstrap resamples. Must be positive. Defaults to 1000.
+-c {level}    Confidence level, strictly between 0 and 1. Defaults to 0.95.
+-i            Use interpolated percentiles, like R's type=7, for percentile
+              statistics as well as for the confidence-interval endpoints;
+              default like type=1.
+-h|--help     Show this message.
+Example: mlr --seed 12345 bootstrap-ci -f x,y
+Example: mlr --seed 12345 bootstrap-ci -a mean,median -f x -g shape -n 5000 -c 0.99
+
+================================================================
 case
 Usage: mlr case [options]
 Uppercases strings in record keys and/or values.
@@ -53,13 +79,17 @@ cat
 Usage: mlr cat [options]
 Passes input records directly to output. Most useful for format conversion.
 Options:
--n         Prepend field "n" to each record with record-counter starting at 1.
--N {name}  Prepend field {name} to each record with record-counter starting at
-           1.
--g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
---filename Prepend current filename to each record.
---filenum  Prepend current filenum (1-up) to each record.
--h|--help  Show this message.
+-n          Prepend field "n" to each record with record-counter starting at 1.
+-N {name}   Prepend field {name} to each record with record-counter starting at
+            1.
+--start {n} First record to number (default 1).
+--step {n}  Number every {n}th record from --start (default 1). Other records
+            get an empty counter field.
+-g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+--filename  Prepend current filename to each record.
+--filenum   Prepend current filenum (1-up) to each record.
+-h|--help   Show this message.
+--start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 
 ================================================================
 check
@@ -71,6 +101,8 @@ Current checks are:
 * Data are parseable
 * If any key is the empty string
 Options:
+-n {n}    Maximum number of input parse errors to report before stopping.
+          Default 1 (stop on first error). Use 0 to report all errors.
 -h|--help Show this message.
 
 ================================================================
@@ -205,6 +237,8 @@ Options:
                     absent, or has the empty-string value. With -a, a field is
                     'missing' only if it is absent.
 -f {a,b,c}          Field names for fill-down.
+-g {a,b,c}          Fill independently within each group. Records missing any
+                    group-by field pass through unchanged.
 -h|--help           Show this message.
 
 ================================================================
@@ -474,7 +508,11 @@ Options:
 --auto      Automatically computes limits, ignoring --lo and --hi. Holds all
             values in memory before producing any output.
 -o {prefix} Prefix for output field name. Default: no prefix.
+-s          Print a one-line Unicode sparkline per field instead of per-bin
+            counts.
 -h|--help   Show this message.
+With -s, output is one record per value-field, with a sparkline field
+instead of one record per bin.
 
 ================================================================
 json-parse
@@ -528,10 +566,20 @@ Options:
 --rp {text}                          Additional prefix for non-join output field
                                      names from the right file(s). Applies to
                                      paired and unpaired output records.
+--rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                     file, in command-line order. The last
+                                     prefix is used for any remaining files.
 --np                                 Do not emit paired records.
 --ul                                 Emit unpaired records from the left file.
 --ur                                 Emit unpaired records from the right
                                      file(s).
+--ignore-empty                       Treat records with empty-string values in
+                                     any join-field as if that join-field were
+                                     absent, on both the left and right files.
+                                     Such records are never paired -- not even
+                                     with one another -- and are treated as
+                                     unpaired, subject to --np/--ul/--ur as
+                                     usual.
 -s|--sorted-input                    Require sorted input: records must be
                                      sorted lexically by their join-field names,
                                      else not all records will be paired. The
@@ -694,9 +742,11 @@ Options:
 --across-fields      Explode/implode across fields. One of --across-records or
                      --across-fields is required.
 -f {field name}      Required field name to operate on.
--r {field names}     Like -f but treat arguments as a regular expression. Match
-                     all field names and operate on each in record order.
-                     Example: -r '^[xy]$'.
+-r {field names}     Regular expression for field names. With --explode, operate
+                     on each match. With --implode --values --across-fields,
+                     join nonempty matching values in record order.
+-o {field name}      Output field for --implode --values --across-fields -r.
+                     Defaults to the pattern text.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records
@@ -832,6 +882,35 @@ More example put expressions:
 See also https://miller.readthedocs.io/reference-dsl for more context.
 
 ================================================================
+rank
+Usage: mlr rank [options]
+For each record's value in specified fields, computes the standard
+competition rank (1,2,2,4,...) of that value among all input records,
+optionally within groups.
+E.g. with input records x=10, x=20, x=20, and x=30, emits output records
+x=10,x_rank=1  x=20,x_rank=2  x=20,x_rank=2  and  x=30,x_rank=4.
+
+Note: by default this is a two-pass algorithm: on the first pass it retains
+input records and their values; on the second pass it computes ranks and
+emits output records, in original input order. This means it produces no
+output until all input is read, but gives correct ranks regardless of input
+order. Use --sorted for a single-pass streaming alternative.
+
+Options:
+-f {a,b,c} Field name(s) to rank.
+-g {d,e,f} Optional group-by-field name(s).
+--sorted   Promise that the input is already sorted by the field(s) being ranked
+           (within each group, if -g is given). This computes rank in a single
+           streaming pass and O(1) space, by comparing each record's value only
+           to the immediately preceding one, rather than buffering all records
+           to compute an order-independent rank. Produces wrong output if the
+           input is not in fact sorted.
+-h|--help  Show this message.
+Example: mlr rank -f x data/rank-example.csv
+Example: mlr rank -f x -g g data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
+
+================================================================
 regularize
 Usage: mlr regularize [options]
 Outputs records sorted lexically ascending by keys.
@@ -953,6 +1032,16 @@ Options:
                                      wide-to-long reshape. Requires -i or -r.
 -s {key-field name,value-field name} Key-field and value-field names for
                                      long-to-wide reshape.
+-S                                   Sort the newly-created wide-field keys for
+                                     long-to-wide reshape (-s). Lexically
+                                     ascending by default; use -n for natural
+                                     ordering. Without -S, new fields appear in
+                                     order of first occurrence. Other
+                                     (non-pivoted) fields keep their input
+                                     order.
+-n                                   With -S, sort the new wide-field keys
+                                     naturally (e.g. 2 before 12) rather than
+                                     lexically.
 -h|--help                            Show this message.
 
 Examples:
@@ -1121,6 +1210,17 @@ Options:
 -h|--help  Show this message.
 
 ================================================================
+sparkline
+Usage: mlr sparkline [options]
+Reduces numeric field(s), across all records in input order, to a compact
+Unicode sparkline -- one block character per record -- for visualizing
+trends. Emits one output record per field. Holds all records in memory
+before producing any output.
+Options:
+-f {a,b,c} Field names to sparkline.
+-h|--help  Show this message.
+
+================================================================
 sparsify
 Usage: mlr sparsify [options]
 Unsets fields for which the key is the empty string (or, optionally, another
@@ -1137,6 +1237,8 @@ split
 Usage: mlr split [options] {filename}
 Options:
 -n {n}       Cap output file sizes at N records.
+-b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+             KB, MB, GB, KiB, MiB, or GiB.
 -m {m}       Produce M files, round-robining records among them.
 -g {a,b,c}   Write separate files with records having distinct values for the
              specified field names.
@@ -1149,7 +1251,10 @@ Options:
 -e           Do NOT URL-escape names of output files.
 -j {J}       String used to join filename parts. Default "_".
 -h|--help    Show this message.
-Exactly one of -m, -n, or -g must be supplied.
+Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -1158,6 +1263,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10
@@ -1222,6 +1330,12 @@ Options:
                    case please avoid pprint-format output since end of input
                    stream will never be seen. Likewise, if input is coming from
                    `tail -f` be sure to use `--records-per-batch 1`.
+-w {n}             Sliding-window mode: compute statistics over a trailing
+                   window of up to n records (including the current one), rather
+                   than over the whole record stream. Windows are kept per group
+                   when -g is used. One output record is emitted per input
+                   record, with the windowed statistics appended to it. Not
+                   compatible with -s.
 -S                 No-op flag for backward compatibility with Miller 5.
 -F                 No-op flag for backward compatibility with Miller 5.
 -h|--help          Show this message.
@@ -1248,6 +1362,9 @@ Names of accumulators for -a, one or more of:
 Example: mlr stats1 -a min,p10,p50,p90,max -f value -g size,shape
 Example: mlr stats1 -a count,mode -f size
 Example: mlr stats1 -a count,mode -f size -g shape
+Example: mlr stats1 -a mean,min,max -f quantity -g name -w 7
+        This emits one output record per input record, with sliding-window
+         statistics over the last up-to-7 records for each name.
 Example: mlr stats1 -a count,mode --fr '^[a-h].*$' --gr '^k.*$'
         This computes count and mode statistics on all field names beginning
          with a through h, grouped by all field names starting with k.
@@ -1326,15 +1443,15 @@ Options:
 
 Names of steppers for -a, comma-separated, one or more of:
   counter    Count instances of field(s) between successive records
-  delta      Compute differences in field(s) between successive records
+  delta      Compute differences in field(s) between successive records. Use delta or equivalently delta_1 for the previous record, or delta_{n} for n records back.
   ewma       Exponentially weighted moving average over successive records
   from-first Compute differences in field(s) from first record
-  ratio      Compute ratios in field(s) between successive records
+  ratio      Compute ratios in field(s) between successive records. Use ratio or equivalently ratio_1 for the previous record, or ratio_{n} for n records back.
   rprod      Compute running products of field(s) between successive records
   rsum       Compute running sums of field(s) between successive records
-  shift      Alias for shift_lag
-  shift_lag  Include value(s) in field(s) from the previous record, if any
-  shift_lead Include value(s) in field(s) from the next record, if any
+  shift      Alias for shift_lag. Use shift or equivalently shift_1 for the previous record, or shift_{n} for n records back.
+  shift_lag  Include value(s) in field(s) from the previous record, if any. Use shift_lag or equivalently shift_lag_1 for the previous record, or shift_lag_{n} for n records back.
+  shift_lead Include value(s) in field(s) from the next record, if any. Use shift_lead or equivalently shift_lead_1 for the next record, or shift_lead_{n} for n records forward.
   slwin      Sliding-window averages over m records back and n forward. E.g. slwin_7_2 for 7 back and 2 forward.
 
 Examples:
@@ -1344,6 +1461,12 @@ Examples:
   mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y
   mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y -g group_name
   mlr step -a slwin_9_0,slwin_0_9 -f x
+  mlr step -a shift_lag_12 -f sales
+
+The shift, shift_lag, shift_lead, delta, and ratio steppers accept an
+optional trailing count: shift_lag_{n} refers n records back, and
+shift_lead_{n} refers n records forward. The plain forms are equivalent
+to a count of 1: e.g. shift_lag is the same as shift_lag_1.
 
 Please see https://miller.readthedocs.io/en/latest/reference-verbs.html#filter or
 https://en.wikipedia.org/wiki/Moving_average#Exponential_moving_average
@@ -1554,8 +1677,24 @@ Options:
                             empty string.
 -f {a,b,c}                  Specify field names to be operated on; others are
                             not modified and operation is streaming.
+--from-header               Operate on the field names from the header line of
+                            the current input file; others are not modified and
+                            operation is streaming. Use this with --ragged to
+                            fill in the trailing fields of data lines which are
+                            shorter than the header line. Applies to CSV, TSV,
+                            CSV-lite, PPRINT, and markdown input, and does
+                            nothing for input formats without a header line. Can
+                            be used with -f.
+--only-header               Stream records with exactly the fields in each input
+                            header, in header order. Fill missing fields and
+                            discard extra fields. Uses the reader's field names,
+                            including implicit headers. Has no effect on formats
+                            without headers. Incompatible with -f.
 -h|--help                   Show this message.
 Example: if the input is two records, one being 'a=1,b=2' and the other
 being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
 'a=,b=3,c=4'.
+Example: if the CSV input has header line 'a,b,c' and data lines '1,2' and
+'4,5,6', then 'mlr --csv --ragged unsparsify --from-header' gives 'a,b,c',
+'1,2,', and '4,5,6'.
 ================================================================

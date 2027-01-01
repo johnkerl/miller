@@ -1,0 +1,13 @@
+[
+{
+  "x": 5,
+  "y": 3,
+  "literal": 11,
+  "sum": 12,
+  "negative": -5,
+  "mask": 4,
+  "same": true,
+  "formatted": "ff",
+  "index": 20
+}
+]

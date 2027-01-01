@@ -1,0 +1,1 @@
+mlr --ijson --ojson merge-fields -a min,max,p25,median,null_count -c in_,out_ test/input/merge-fields-json-nulls.json

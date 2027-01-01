@@ -105,6 +105,22 @@ func TestRead_CommentSkipped(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "1", "b": "2"}, orderedMapToMap(rec))
 }
 
+func TestRead_NonDefaultComma(t *testing.T) {
+	r := NewReader(strings.NewReader("a=1;b=2;c=\"x;y\"\n"))
+	r.Comma = ';'
+	rec, err := r.Read()
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "1", "b": "2", "c": "x;y"}, orderedMapToMap(rec))
+}
+
+func TestRead_NonDefaultEquals(t *testing.T) {
+	r := NewReader(strings.NewReader("a:1,b:2,c:\"x:y\"\n"))
+	r.Equals = ':'
+	rec, err := r.Read()
+	assert.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "1", "b": "2", "c": "x:y"}, orderedMapToMap(rec))
+}
+
 func TestRead_OrderPreserved(t *testing.T) {
 	r := NewReader(strings.NewReader("z=3,x=1,y=2\n"))
 	rec, err := r.Read()
@@ -115,4 +131,58 @@ func TestRead_OrderPreserved(t *testing.T) {
 		keys = append(keys, pe.Key)
 	}
 	assert.Equal(t, []string{"z", "x", "y"}, keys)
+}
+
+func TestRead_QuotedBlankAndLeadingNewlines(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+		want  map[string]string
+	}{
+		{
+			name:  "blank line inside quoted value",
+			input: "x=\"a\n\nb\",y=2\n",
+			want:  map[string]string{"x": "a\n\nb", "y": "2"},
+		},
+		{
+			name:  "leading newline inside quoted value",
+			input: "x=\"\na\",y=2\n",
+			want:  map[string]string{"x": "\na", "y": "2"},
+		},
+		{
+			name:  "newline-only quoted value",
+			input: "x=\"\n\",y=2\n",
+			want:  map[string]string{"x": "\n", "y": "2"},
+		},
+		{
+			name:  "multiple blank lines in quoted key and value",
+			input: "\"k\n\n1\"=\"\n\nv\"\n",
+			want:  map[string]string{"k\n\n1": "\n\nv"},
+		},
+		{
+			name:  "CRLF blank line inside quoted value",
+			input: "x=\"a\r\n\r\nb\",y=2\r\n",
+			want:  map[string]string{"x": "a\n\nb", "y": "2"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewReader(strings.NewReader(tc.input))
+			rec, err := r.Read()
+			assert.NoError(t, err)
+			assert.Equal(t, tc.want, orderedMapToMap(rec))
+		})
+	}
+}
+
+func TestRead_RoundTripFormatFieldNewlines(t *testing.T) {
+	values := []string{"\n", "\n\n", "\nhello", "a\n\nb", "a\n\n\nb"}
+	for _, v := range values {
+		encoded := "k=" + FormatField(v) + "\n"
+		r := NewReader(strings.NewReader(encoded))
+		rec, err := r.Read()
+		assert.NoError(t, err)
+		assert.Equal(t, map[string]string{"k": v}, orderedMapToMap(rec))
+	}
 }

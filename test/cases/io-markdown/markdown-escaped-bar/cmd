@@ -1,0 +1,1 @@
+mlr --imd --ojson cat ${CASEDIR}/input

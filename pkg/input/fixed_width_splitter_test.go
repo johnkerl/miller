@@ -60,9 +60,18 @@ func TestReferenceSplitter(t *testing.T) {
 			referenceRow:        "    Name     Last Seen   Thing",
 			line:                "    Name     Last Seen   Thing",
 			expectedLeftSingle:  []string{"    ", "Name     ", "Last ", "Seen   ", "Thing"},
-			expectedLeftMulti:   []string{"    ", "Name     ", "Last ", "Seen   ", "Thing"},
+			expectedLeftMulti:   []string{"    ", "Name     ", "Last Seen   ", "Thing"},
 			expectedRightSingle: []string{"    Name", "     Last", " Seen", "   Thing"},
 			expectedRightMulti:  []string{"    Name", "     Last Seen", "   Thing"},
+		},
+		{
+			scenario:            "left multi word after odd-width gaps",
+			referenceRow:        "Name   Last Seen   Thing",
+			line:                "Name   Last Seen   Thing",
+			expectedLeftSingle:  []string{"Name   ", "Last ", "Seen   ", "Thing"},
+			expectedLeftMulti:   []string{"Name   ", "Last Seen   ", "Thing"},
+			expectedRightSingle: []string{"Name", "   Last", " Seen", "   Thing"},
+			expectedRightMulti:  []string{"Name", "   Last Seen", "   Thing"},
 		},
 		{
 			scenario:            "left multi word data row",
@@ -262,6 +271,16 @@ func TestWidthSplitter(t *testing.T) {
 				assert.Equal(t, tc.expected, fields)
 				assert.Equal(t, tc.line, strings.Join(fields, ""))
 			}
+		})
+	}
+}
+
+func TestUnknownFixedWidthSpec(t *testing.T) {
+	for _, spec := range []string{"", "left", "right", "widths", "left-aligned"} {
+		t.Run(spec, func(t *testing.T) {
+			splitter, err := NewFixedWidthSplitter(spec, "Name   Thing")
+			assert.Nil(t, splitter)
+			assert.EqualError(t, err, "unknown spec: "+spec)
 		})
 	}
 }

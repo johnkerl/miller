@@ -49,11 +49,11 @@ func (writer *RecordWriterPPRINT) Write(
 			// * New batch
 			// * No old batch to print
 			writer.batch = append(writer.batch, outrec)
-			temp := strings.Join(outrec.GetKeys(), ",")
+			temp := outrec.GetKeysJoined()
 			writer.lastJoinedHeader = &temp
 		} else {
 			// May or may not continue the same homogeneous batch
-			joinedHeader := strings.Join(outrec.GetKeys(), ",")
+			joinedHeader := outrec.GetKeysJoined()
 			if *writer.lastJoinedHeader != joinedHeader {
 				// Print and free old batch
 				nonEmpty := writer.writeHeterogenousList(
@@ -92,6 +92,8 @@ func (writer *RecordWriterPPRINT) writeHeterogenousList(
 	bufferedOutputStream *bufio.Writer,
 	outputIsStdout bool,
 ) bool {
+	isBox := writer.writerOptions.OutputFileFormat == "box"
+
 	maxWidths := make(map[string]int)
 	var maxNR int64 = 0
 
@@ -101,7 +103,11 @@ func (writer *RecordWriterPPRINT) writeHeterogenousList(
 			maxNR = nr
 		}
 		for pe := outrec.Head; pe != nil; pe = pe.Next {
-			width := lib.DisplayWidth(pe.Value.String())
+			s := pe.Value.String()
+			if isBox {
+				s = escapeBoxValue(s)
+			}
+			width := lib.DisplayWidth(s)
 			if width == 0 {
 				width = 1 // We'll rewrite "" to "-" below
 			}
@@ -117,17 +123,52 @@ func (writer *RecordWriterPPRINT) writeHeterogenousList(
 	}
 	// Column name may be longer/shorter than all data values in the column
 	for key, oldMaxWidth := range maxWidths {
-		width := lib.DisplayWidth(key)
+		header := key
+		if isBox && !writer.writerOptions.HeaderlessOutput {
+			header = escapeBoxValue(key)
+		}
+		width := lib.DisplayWidth(header)
 		if width > oldMaxWidth {
 			maxWidths[key] = width
 		}
 	}
-	if barred {
-		writer.writeHeterogenousListBarred(records, maxWidths, bufferedOutputStream, outputIsStdout)
+	rightAlignedHeaders := writer.computeRightAlignedHeaders(records)
+	if writer.writerOptions.OutputFileFormat == "box" {
+		writer.writeHeterogenousListBoxed(records, maxWidths, rightAlignedHeaders,
+			bufferedOutputStream, outputIsStdout)
+	} else if barred {
+		writer.writeHeterogenousListBarred(records, maxWidths, rightAlignedHeaders,
+			bufferedOutputStream, outputIsStdout)
 	} else {
-		writer.writeHeterogenousListNonBarred(records, maxWidths, bufferedOutputStream, outputIsStdout)
+		writer.writeHeterogenousListNonBarred(records, maxWidths, rightAlignedHeaders,
+			bufferedOutputStream, outputIsStdout)
 	}
 	return true
+}
+
+// computeRightAlignedHeaders returns, for --right-align-numeric, the set of
+// columns whose every value in the batch is numeric. Headers over such
+// columns are right-aligned so that they line up with their data cells;
+// headers over mixed columns stay left-aligned. See issue #380.
+func (writer *RecordWriterPPRINT) computeRightAlignedHeaders(
+	records []*mlrval.Mlrmap,
+) map[string]bool {
+	rightAlignedHeaders := make(map[string]bool)
+	if !writer.writerOptions.RightAlignNumericOutput {
+		return rightAlignedHeaders
+	}
+	for _, outrec := range records {
+		for pe := outrec.Head; pe != nil; pe = pe.Next {
+			isNumeric := pe.Value.IsNumeric()
+			previous, seen := rightAlignedHeaders[pe.Key]
+			if !seen {
+				rightAlignedHeaders[pe.Key] = isNumeric
+			} else {
+				rightAlignedHeaders[pe.Key] = previous && isNumeric
+			}
+		}
+	}
+	return rightAlignedHeaders
 }
 
 // Example:
@@ -142,6 +183,7 @@ func (writer *RecordWriterPPRINT) writeHeterogenousList(
 func (writer *RecordWriterPPRINT) writeHeterogenousListNonBarred(
 	records []*mlrval.Mlrmap,
 	maxWidths map[string]int,
+	rightAlignedHeaders map[string]bool,
 	bufferedOutputStream *bufio.Writer,
 	outputIsStdout bool,
 ) {
@@ -152,7 +194,7 @@ func (writer *RecordWriterPPRINT) writeHeterogenousListNonBarred(
 		// Print header line
 		if onFirst && !writer.writerOptions.HeaderlessOutput {
 			for pe := outrec.Head; pe != nil; pe = pe.Next {
-				if !writer.writerOptions.RightAlignedPPRINTOutput { // left-align
+				if !writer.headerIsRightAligned(pe.Key, rightAlignedHeaders) { // left-align
 					if pe.Next != nil {
 						// Header line, left-align, not last column
 						bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
@@ -244,49 +286,53 @@ type barredChars struct {
 	lastRowHorizontalEnd     string
 }
 
+// newBarredChars returns the border-glyph set for barred/boxed PPRINT-family
+// output: ASCII (+/-/|) or Unicode (┌┬┐├┼┤└┴┘─│) box-drawing characters.
+func newBarredChars(ofs string, unicode bool) barredChars {
+	if unicode {
+		return barredChars{
+			horizontalStart:          "├─",
+			horizontalMiddle:         "─┼─",
+			horizontalEnd:            "─┤",
+			horizontalBar:            "─",
+			verticalStart:            "│" + ofs,
+			verticalMiddle:           ofs + "│" + ofs,
+			verticalEnd:              ofs + "│",
+			firstRowHorizontalStart:  "┌─",
+			firstRowHorizontalMiddle: "─┬─",
+			firstRowHorizontalEnd:    "─┐",
+			lastRowHorizontalStart:   "└─",
+			lastRowHorizontalMiddle:  "─┴─",
+			lastRowHorizontalEnd:     "─┘",
+		}
+	} else {
+		return barredChars{
+			horizontalStart:          "+-",
+			horizontalMiddle:         "-+-",
+			horizontalEnd:            "-+",
+			horizontalBar:            "-",
+			verticalStart:            "|" + ofs,
+			verticalMiddle:           ofs + "|" + ofs,
+			verticalEnd:              ofs + "|",
+			firstRowHorizontalStart:  "+-",
+			firstRowHorizontalMiddle: "-+-",
+			firstRowHorizontalEnd:    "-+",
+			lastRowHorizontalStart:   "+-",
+			lastRowHorizontalMiddle:  "-+-",
+			lastRowHorizontalEnd:     "-+",
+		}
+	}
+}
+
 func (writer *RecordWriterPPRINT) writeHeterogenousListBarred(
 	records []*mlrval.Mlrmap,
 	maxWidths map[string]int,
+	rightAlignedHeaders map[string]bool,
 	bufferedOutputStream *bufio.Writer,
 	outputIsStdout bool,
 ) {
 
-	bc := func() barredChars {
-		ofs := writer.writerOptions.OFS
-		if writer.writerOptions.BarredUseUnicode {
-			return barredChars{
-				horizontalStart:          "├─",
-				horizontalMiddle:         "─┼─",
-				horizontalEnd:            "─┤",
-				horizontalBar:            "─",
-				verticalStart:            "│" + ofs,
-				verticalMiddle:           ofs + "│" + ofs,
-				verticalEnd:              ofs + "│",
-				firstRowHorizontalStart:  "┌─",
-				firstRowHorizontalMiddle: "─┬─",
-				firstRowHorizontalEnd:    "─┐",
-				lastRowHorizontalStart:   "└─",
-				lastRowHorizontalMiddle:  "─┴─",
-				lastRowHorizontalEnd:     "─┘",
-			}
-		} else {
-			return barredChars{
-				horizontalStart:          "+-",
-				horizontalMiddle:         "-+-",
-				horizontalEnd:            "-+",
-				horizontalBar:            "-",
-				verticalStart:            "|" + ofs,
-				verticalMiddle:           ofs + "|" + ofs,
-				verticalEnd:              ofs + "|",
-				firstRowHorizontalStart:  "+-",
-				firstRowHorizontalMiddle: "-+-",
-				firstRowHorizontalEnd:    "-+",
-				lastRowHorizontalStart:   "+-",
-				lastRowHorizontalMiddle:  "-+-",
-				lastRowHorizontalEnd:     "-+",
-			}
-		}
-	}()
+	bc := newBarredChars(writer.writerOptions.OFS, writer.writerOptions.BarredUseUnicode)
 
 	horizontalBars := make(map[string]string)
 	for key, width := range maxWidths {
@@ -311,7 +357,7 @@ func (writer *RecordWriterPPRINT) writeHeterogenousListBarred(
 
 			bufferedOutputStream.WriteString(bc.verticalStart)
 			for pe := outrec.Head; pe != nil; pe = pe.Next {
-				if !writer.writerOptions.RightAlignedPPRINTOutput { // left-align
+				if !writer.headerIsRightAligned(pe.Key, rightAlignedHeaders) { // left-align
 					bufferedOutputStream.WriteString(colorizer.MaybeColorizeKey(pe.Key, outputIsStdout))
 					writer.writePadding(pe.Key, maxWidths[pe.Key], bufferedOutputStream)
 				} else { // right-align
@@ -381,12 +427,26 @@ func (writer *RecordWriterPPRINT) writeHeterogenousListBarred(
 
 // cellIsRightAligned decides the alignment of a single data cell: everything
 // with --right; numeric values only with --right-align-numeric. Header cells
-// are not passed through here -- they right-align only with --right.
+// are not passed through here -- see headerIsRightAligned.
 func (writer *RecordWriterPPRINT) cellIsRightAligned(value *mlrval.Mlrval) bool {
 	if writer.writerOptions.RightAlignedPPRINTOutput {
 		return true
 	}
 	return writer.writerOptions.RightAlignNumericOutput && value.IsNumeric()
+}
+
+// headerIsRightAligned decides the alignment of a header cell: everything
+// with --right; with --right-align-numeric, headers over all-numeric columns
+// (as precomputed by computeRightAlignedHeaders) so that header and data
+// share the same alignment.
+func (writer *RecordWriterPPRINT) headerIsRightAligned(
+	key string,
+	rightAlignedHeaders map[string]bool,
+) bool {
+	if writer.writerOptions.RightAlignedPPRINTOutput {
+		return true
+	}
+	return rightAlignedHeaders[key]
 }
 
 func (writer *RecordWriterPPRINT) writePadding(

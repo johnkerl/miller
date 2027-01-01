@@ -1,4 +1,4 @@
-<!---  PLEASE DO NOT EDIT DIRECTLY. EDIT THE .md.in FILE PLEASE. --->
+<!--  PLEASE DO NOT EDIT DIRECTLY. EDIT THE .md.in FILE PLEASE. -->
 <div>
 <span class="quicklinks">
 Quick links:
@@ -54,7 +54,7 @@ These fall into categories as follows:
 
 * `awk`-like functionality: [filter](reference-verbs.md#filter), [put](reference-verbs.md#put), [sec2gmt](reference-verbs.md#sec2gmt), [sec2gmtdate](reference-verbs.md#sec2gmtdate), [step](reference-verbs.md#step), [tee](reference-verbs.md#tee).
 
-* Statistically oriented: [bar](reference-verbs.md#bar), [bootstrap](reference-verbs.md#bootstrap), [decimate](reference-verbs.md#decimate), [histogram](reference-verbs.md#histogram), [least-frequent](reference-verbs.md#least-frequent), [most-frequent](reference-verbs.md#most-frequent), [sample](reference-verbs.md#sample), [shuffle](reference-verbs.md#shuffle), [stats1](reference-verbs.md#stats1), [stats2](reference-verbs.md#stats2).
+* Statistically oriented: [bar](reference-verbs.md#bar), [bootstrap](reference-verbs.md#bootstrap), [decimate](reference-verbs.md#decimate), [histogram](reference-verbs.md#histogram), [least-frequent](reference-verbs.md#least-frequent), [most-frequent](reference-verbs.md#most-frequent), [rank](reference-verbs.md#rank), [sample](reference-verbs.md#sample), [shuffle](reference-verbs.md#shuffle), [sparkline](reference-verbs.md#sparkline), [stats1](reference-verbs.md#stats1), [stats2](reference-verbs.md#stats2).
 
 * Particularly oriented toward [Record Heterogeneity](record-heterogeneity.md), although all Miller commands can handle heterogeneous records: [group-by](reference-verbs.md#group-by), [group-like](reference-verbs.md#group-like), [having-fields](reference-verbs.md#having-fields).
 
@@ -233,6 +233,59 @@ orange 0.4802164827586204  290
 green  0.5129018241860459  1075
 </pre>
 
+## bootstrap-ci
+
+<pre class="pre-highlight-in-pair">
+<b>mlr bootstrap-ci --help</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Usage: mlr bootstrap-ci [options]
+Computes bootstrap confidence intervals for statistics of given fields,
+accumulated across the input record stream: values are resampled with
+replacement many times, the statistic is computed on each resample, and the
+confidence interval is taken from percentiles of the resampled statistics.
+For each value field and statistic, outputs the full-data statistic in
+{field}_{stat}, along with confidence-interval endpoints in {field}_{stat}_lo
+and {field}_{stat}_hi. Use mlr --seed for reproducible results.
+See also mlr bootstrap and mlr stats1.
+Options:
+-a {mean,...} Names of statistics to bootstrap: one or more of the listed
+              values, as in mlr stats1 -a. Also accepts median (same as p50) and
+              percentiles p{n} for n in 0..100. Defaults to mean.
+-f {a,b,c}    Value-field names on which to compute statistics. Required.
+-g {d,e,f}    Optional group-by-field names.
+-n {n}        Number of bootstrap resamples. Must be positive. Defaults to 1000.
+-c {level}    Confidence level, strictly between 0 and 1. Defaults to 0.95.
+-i            Use interpolated percentiles, like R's type=7, for percentile
+              statistics as well as for the confidence-interval endpoints;
+              default like type=1.
+-h|--help     Show this message.
+Example: mlr --seed 12345 bootstrap-ci -f x,y
+Example: mlr --seed 12345 bootstrap-ci -a mean,median -f x -g shape -n 5000 -c 0.99
+</pre>
+
+While [bootstrap](reference-verbs.md#bootstrap) emits a single resampling of the input records -- leaving
+the statistics to a subsequent [stats1](reference-verbs.md#stats1) -- `bootstrap-ci` repeats the resampling
+many times, computes the requested statistics on each resample, and reports confidence intervals taken from
+percentiles of the resampled statistics. For example, to put 95% confidence intervals on the per-color means
+of the `u` column:
+
+<!--- hard-coded, not live-code, since random sampling would generate different data on each doc run
+    which would needlessly complicate git diff; this run is reproducible using --seed 12345 -->
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --c2p --seed 12345 bootstrap-ci -f u -g color data/colored-shapes.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+color  u_mean              u_mean_lo           u_mean_hi
+yellow 0.4971291160651098  0.4824881075725413  0.512947563340412
+red    0.49255964641241273 0.4843660191769008  0.5009657815126062
+purple 0.49400496322241666 0.47856893607705775 0.5107408590192641
+green  0.5048610595130744  0.48776011181244316 0.5226325915238951
+blue   0.5177171537414964  0.5042351204081628  0.532012486394558
+orange 0.49053241584158375 0.4593377557755773  0.523765551155115
+</pre>
+
 ## case
 
 <pre class="pre-highlight-in-pair">
@@ -303,13 +356,17 @@ Most useful for format conversions (see [File Formats](file-formats.md)) and con
 Usage: mlr cat [options]
 Passes input records directly to output. Most useful for format conversion.
 Options:
--n         Prepend field "n" to each record with record-counter starting at 1.
--N {name}  Prepend field {name} to each record with record-counter starting at
-           1.
--g {a,b,c} Optional group-by-field names for counters, e.g. a,b,c.
---filename Prepend current filename to each record.
---filenum  Prepend current filenum (1-up) to each record.
--h|--help  Show this message.
+-n          Prepend field "n" to each record with record-counter starting at 1.
+-N {name}   Prepend field {name} to each record with record-counter starting at
+            1.
+--start {n} First record to number (default 1).
+--step {n}  Number every {n}th record from --start (default 1). Other records
+            get an empty counter field.
+-g {a,b,c}  Optional group-by-field names for counters, e.g. a,b,c.
+--filename  Prepend current filename to each record.
+--filenum   Prepend current filenum (1-up) to each record.
+-h|--help   Show this message.
+--start and --step use field n unless -N supplies a name. With -g, numbering is per group.
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -366,6 +423,19 @@ n,a,b,c
 3,7,8,9
 </pre>
 
+To keep every record and number selected rows, use `--start` and `--step`.
+This example writes `1`, an empty field, `3`, and so on. With `-g`, the record numbers are counted separately within each group.
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv cat -N row --start 1 --step 2 data/a.csv data/b.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+row,a,b,c
+1,1,2,3
+,4,5,6
+3,7,8,9
+</pre>
+
 <pre class="pre-highlight-in-pair">
 <b>mlr --opprint cat data/small</b>
 </pre>
@@ -404,6 +474,8 @@ Current checks are:
 * Data are parseable
 * If any key is the empty string
 Options:
+-n {n}    Maximum number of input parse errors to report before stopping.
+          Default 1 (stop on first error). Use 0 to report all errors.
 -h|--help Show this message.
 </pre>
 
@@ -1036,6 +1108,8 @@ Options:
                     absent, or has the empty-string value. With -a, a field is
                     'missing' only if it is absent.
 -f {a,b,c}          Field names for fill-down.
+-g {a,b,c}          Fill independently within each group. Records missing any
+                    group-by field pass through unchanged.
 -h|--help           Show this message.
 </pre>
 
@@ -1068,6 +1142,34 @@ a,b,c
 4,5,6
 7,,9
 </pre>
+
+Use `-g` to keep the last value for each group, even when records are interleaved.
+For example, the first reading for B stays empty, and the last reading for A comes from A.
+
+<pre class="pre-highlight-in-pair">
+<b>printf 'site,v\nA,1\nB,\nB,2\nA,\n' | mlr --csv fill-down -g site -f v</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+site,v
+A,1
+B,
+B,2
+A,1
+</pre>
+
+To fill upward from the next reading at the same site on the same day, reverse the
+records before and after filling. Unlike `fill-down`, `tac` buffers the entire input.
+
+```sh
+mlr --csv tac then fill-down -g site,day -f v then tac readings.csv
+```
+
+To fill in both directions, fill downward first. The reverse pass then fills
+only leading gaps in each group with its first available reading.
+
+```sh
+mlr --csv fill-down -g site,day -f v then tac then fill-down -g site,day -f v then tac readings.csv
+```
 
 ## fill-empty
 
@@ -1787,7 +1889,11 @@ Options:
 --auto      Automatically computes limits, ignoring --lo and --hi. Holds all
             values in memory before producing any output.
 -o {prefix} Prefix for output field name. Default: no prefix.
+-s          Print a one-line Unicode sparkline per field instead of per-bin
+            counts.
 -h|--help   Show this message.
+With -s, output is one record per value-field, with a sparkline field
+instead of one record per bin.
 </pre>
 
 This is just a histogram; there's not too much to say here. A note about binning, by example: Suppose you use `--lo 0.0 --hi 1.0 --nbins 10 -f x`.  The input numbers less than 0 or greater than 1 aren't counted in any bin.  Input numbers equal to 1 are counted in the last bin. That is, bin 0 has `0.0 < x < 0.1`, bin 1 has `0.1 < x < 0.2`, etc., but bin 9 has `0.9 < x < 1.0`.
@@ -1830,6 +1936,20 @@ my_bin_lo my_bin_hi my_x_count my_x2_count my_x3_count
 0.9       1         1013       507         341
 </pre>
 
+Use `-s` for a compact one-line Unicode sparkline per field, rather than one output record per bin. Note this sparklines the *binned counts* -- i.e. the shape of the value distribution -- not the field's raw values in record order; for the latter, use [sparkline](reference-verbs.md#sparkline) instead:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --opprint put '$x2=$x**2;$x3=$x2*$x' \</b>
+<b>  then histogram -f x,x2,x3 --lo 0 --hi 1 --nbins 10 -s \</b>
+<b>  data/medium</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+field lo hi sparkline
+x     0  1  █▁▆▄▂▄▅▅▄▅
+x2    0  1  █▃▂▂▂▁▁▁▁▁
+x3    0  1  █▂▂▂▁▁▁▁▁▁
+</pre>
+
 ## join
 
 <pre class="pre-highlight-in-pair">
@@ -1865,10 +1985,20 @@ Options:
 --rp {text}                          Additional prefix for non-join output field
                                      names from the right file(s). Applies to
                                      paired and unpaired output records.
+--rp-list {prefix1,prefix2,...}      Prefixes for non-join fields by right input
+                                     file, in command-line order. The last
+                                     prefix is used for any remaining files.
 --np                                 Do not emit paired records.
 --ul                                 Emit unpaired records from the left file.
 --ur                                 Emit unpaired records from the right
                                      file(s).
+--ignore-empty                       Treat records with empty-string values in
+                                     any join-field as if that join-field were
+                                     absent, on both the left and right files.
+                                     Such records are never paired -- not even
+                                     with one another -- and are treated as
+                                     unpaired, subject to --np/--ul/--ur as
+                                     usual.
 -s|--sorted-input                    Require sorted input: records must be
                                      sorted lexically by their join-field names,
                                      else not all records will be paired. The
@@ -2051,6 +2181,11 @@ a left_b left_c right_b right_c
 1 4      5      4       5
 </pre>
 
+With several right input files, `--rp-list old_,new_` prefixes fields from the
+first file with `old_` and fields from each later file with `new_`. This also
+applies to unpaired right records emitted by `--ur`. For CSV output, add
+`then unsparsify` to collect the prefixed fields under one header.
+
 Use zero join columns:
 
 <pre class="pre-highlight-in-pair">
@@ -2062,6 +2197,55 @@ left_a left_b left_c right_a right_b right_c
 1      4      5      1       2       3
 1      2      3      1       4       5
 1      4      5      1       4       5
+</pre>
+
+By default, records with an empty-string value in a join field are joined just like any other value -- so two records which are both missing an ID, say, will be paired with one another even though that's rarely what's wanted:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv cat data/join-ignore-empty-left.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id,code
+3,0000ff
+2,00ff00
+4,ff0000
+,ffffff
+,000000
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv cat data/join-ignore-empty-right.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id,color
+4,red
+2,green
+,white
+,black
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv join -j id -f data/join-ignore-empty-left.csv data/join-ignore-empty-right.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id,code,color
+4,ff0000,red
+2,00ff00,green
+,ffffff,white
+,000000,white
+,ffffff,black
+,000000,black
+</pre>
+
+Use `--ignore-empty` to instead treat an empty-string join-field value as if the field were absent, on both the left and right files. Such records are never paired -- not even with one another:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv join --ignore-empty -j id -f data/join-ignore-empty-left.csv data/join-ignore-empty-right.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+id,code,color
+4,ff0000,red
+2,00ff00,green
 </pre>
 
 ## json-parse
@@ -2406,8 +2590,8 @@ shape    color  count
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2418,8 +2602,8 @@ shape    color  someothername
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2430,8 +2614,8 @@ shape    color
 square   red
 triangle red
 circle   red
-square   blue
 square   yellow
+square   blue
 </pre>
 
 See also [least-frequent](reference-verbs.md#least-frequent).
@@ -2458,9 +2642,11 @@ Options:
 --across-fields      Explode/implode across fields. One of --across-records or
                      --across-fields is required.
 -f {field name}      Required field name to operate on.
--r {field names}     Like -f but treat arguments as a regular expression. Match
-                     all field names and operate on each in record order.
-                     Example: -r '^[xy]$'.
+-r {field names}     Regular expression for field names. With --explode, operate
+                     on each match. With --implode --values --across-fields,
+                     join nonempty matching values in record order.
+-o {field name}      Output field for --implode --values --across-fields -r.
+                     Defaults to the pattern text.
 --nested-fs {string} Field separator for nested values. Defaults to ";".
 --nested-ps {string} Pair separator for nested key-value pairs. Defaults to ":".
 --evar {string}      Shorthand for --explode --values --across-records
@@ -2506,6 +2692,19 @@ Notes:
   e.g. by default the former is semicolon and the latter is comma.
 See also mlr reshape.
 </pre>
+
+Use a field-name pattern to join a variable number of columns in each record.
+For example, a CSV with columns `id,tag:0,tag:1,tag:2` and a row `1,red,,blue`
+produces `1,red;blue` under the header `id,tag` with this command:
+
+```sh
+mlr --csv nest --implode --values --across-fields -r '^tag:[0-9]+$' -o tag input.csv
+```
+
+Matching values are joined in field order. Empty strings are skipped. A record
+with only empty matches gets an empty output field. Records with no matching
+field pass through. The result occupies the first matching field’s position.
+If the output name belongs to a separate, nonmatching field, that field is updated in place.
 
 ## nothing
 
@@ -2609,6 +2808,106 @@ See also https://miller.readthedocs.io/reference-dsl for more context.
 ### Features which put shares with filter
 
 Please see the [DSL reference](reference-dsl.md) for more information about the expression language for `mlr put`.
+
+## rank
+
+<pre class="pre-highlight-in-pair">
+<b>mlr rank --help</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Usage: mlr rank [options]
+For each record's value in specified fields, computes the standard
+competition rank (1,2,2,4,...) of that value among all input records,
+optionally within groups.
+E.g. with input records x=10, x=20, x=20, and x=30, emits output records
+x=10,x_rank=1  x=20,x_rank=2  x=20,x_rank=2  and  x=30,x_rank=4.
+
+Note: by default this is a two-pass algorithm: on the first pass it retains
+input records and their values; on the second pass it computes ranks and
+emits output records, in original input order. This means it produces no
+output until all input is read, but gives correct ranks regardless of input
+order. Use --sorted for a single-pass streaming alternative.
+
+Options:
+-f {a,b,c} Field name(s) to rank.
+-g {d,e,f} Optional group-by-field name(s).
+--sorted   Promise that the input is already sorted by the field(s) being ranked
+           (within each group, if -g is given). This computes rank in a single
+           streaming pass and O(1) space, by comparing each record's value only
+           to the immediately preceding one, rather than buffering all records
+           to compute an order-independent rank. Produces wrong output if the
+           input is not in fact sorted.
+-h|--help  Show this message.
+Example: mlr rank -f x data/rank-example.csv
+Example: mlr rank -f x -g g data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
+</pre>
+
+For example, suppose you have the following CSV file:
+
+<pre class="pre-non-highlight-non-pair">
+g,x
+a,10
+a,20
+a,20
+a,30
+b,5
+b,5
+b,9
+</pre>
+
+Then we can rank each record's `x` among all records:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint rank -f x data/rank-example.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+g x  x_rank
+a 10 4
+a 20 5
+a 20 5
+a 30 7
+b 5  1
+b 5  1
+b 9  3
+</pre>
+
+Using `-g` we can rank within each group instead:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint rank -f x -g g data/rank-example.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+g x  x_rank
+a 10 1
+a 20 2
+a 20 2
+a 30 4
+b 5  1
+b 5  1
+b 9  3
+</pre>
+
+By default `rank` is a two-pass algorithm: it retains all input records so that it can compute
+ranks which don't depend on input order, even when same-valued records aren't adjacent to one
+another. If you know your input is already sorted on the field(s) you're ranking by -- e.g. by
+piping through `mlr sort` first -- then `--sorted` computes ranks in a single streaming pass
+and O(1) space instead, by comparing each record only to the one immediately before it (within
+its group, if `-g` is given):
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint sort -f g -nf x then rank -f x -g g --sorted data/rank-example.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+g x  x_rank
+a 10 1
+a 20 2
+a 20 2
+a 30 4
+b 5  1
+b 5  1
+b 9  3
+</pre>
 
 ## regularize
 
@@ -2912,6 +3211,16 @@ Options:
                                      wide-to-long reshape. Requires -i or -r.
 -s {key-field name,value-field name} Key-field and value-field names for
                                      long-to-wide reshape.
+-S                                   Sort the newly-created wide-field keys for
+                                     long-to-wide reshape (-s). Lexically
+                                     ascending by default; use -n for natural
+                                     ordering. Without -S, new fields appear in
+                                     order of first occurrence. Other
+                                     (non-pivoted) fields keep their input
+                                     order.
+-n                                   With -S, sort the new wide-field keys
+                                     naturally (e.g. 2 before 12) rather than
+                                     lexically.
 -h|--help                            Show this message.
 
 Examples:
@@ -3392,6 +3701,38 @@ a b c
 9 8 7
 </pre>
 
+## sparkline
+
+<pre class="pre-highlight-in-pair">
+<b>mlr sparkline --help</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+Usage: mlr sparkline [options]
+Reduces numeric field(s), across all records in input order, to a compact
+Unicode sparkline -- one block character per record -- for visualizing
+trends. Emits one output record per field. Holds all records in memory
+before producing any output.
+Options:
+-f {a,b,c} Field names to sparkline.
+-h|--help  Show this message.
+</pre>
+
+This reduces one or more numeric fields, in input-record order, to a compact
+Unicode sparkline -- a quick way to eyeball a trend across records without
+plotting software. Contrast with [histogram](reference-verbs.md#histogram)
+`-s`, which sparklines the *distribution* of a field's values (binned by
+value, order-independent) rather than the field's values in record order.
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint sparkline -f index,quantity,rate example.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+field    n  lo      hi     sparkline
+index    10 11      91     ▁▁▁▄▅▆▆▆██
+quantity 10 13.8103 81.229 ▄█▁████▆▆▇
+rate     10 0.013   9.887  █▁▃▆▇█▅▄▇▇
+</pre>
+
 ## sparsify
 
 <pre class="pre-highlight-in-pair">
@@ -3418,6 +3759,8 @@ Example: if input is a=1,b=,c=3 then output is a=1,c=3.
 Usage: mlr split [options] {filename}
 Options:
 -n {n}       Cap output file sizes at N records.
+-b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+             KB, MB, GB, KiB, MiB, or GiB.
 -m {m}       Produce M files, round-robining records among them.
 -g {a,b,c}   Write separate files with records having distinct values for the
              specified field names.
@@ -3430,7 +3773,10 @@ Options:
 -e           Do NOT URL-escape names of output files.
 -j {J}       String used to join filename parts. Default "_".
 -h|--help    Show this message.
-Exactly one of -m, -n, or -g must be supplied.
+Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -3439,6 +3785,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10
@@ -3461,6 +3810,14 @@ then there will be split_yellow_triangle.csv, split_yellow_square.csv, etc.
 
 See also the "tee" DSL function which lets you do more ad-hoc customization.
 </pre>
+
+Use `-b` instead of `-n` when records vary in length and each file has a size limit.
+For example, `mlr --csv split -b 100MB input.csv` writes files of at most 100,000,000 bytes
+each. Use `100MiB` for 104,857,600 bytes, or specify an exact byte count without a suffix.
+
+The limit applies to the **output** after formatting, including quoting, line endings, and
+each file's header. Records stay in order and are never split between files. If one record
+cannot fit in a new file, Miller stops with an error and leaves the earlier files in place.
 
 ## ssub
 
@@ -3547,6 +3904,12 @@ Options:
                    case please avoid pprint-format output since end of input
                    stream will never be seen. Likewise, if input is coming from
                    `tail -f` be sure to use `--records-per-batch 1`.
+-w {n}             Sliding-window mode: compute statistics over a trailing
+                   window of up to n records (including the current one), rather
+                   than over the whole record stream. Windows are kept per group
+                   when -g is used. One output record is emitted per input
+                   record, with the windowed statistics appended to it. Not
+                   compatible with -s.
 -S                 No-op flag for backward compatibility with Miller 5.
 -F                 No-op flag for backward compatibility with Miller 5.
 -h|--help          Show this message.
@@ -3573,6 +3936,9 @@ Names of accumulators for -a, one or more of:
 Example: mlr stats1 -a min,p10,p50,p90,max -f value -g size,shape
 Example: mlr stats1 -a count,mode -f size
 Example: mlr stats1 -a count,mode -f size -g shape
+Example: mlr stats1 -a mean,min,max -f quantity -g name -w 7
+        This emits one output record per input record, with sliding-window
+         statistics over the last up-to-7 records for each name.
 Example: mlr stats1 -a count,mode --fr '^[a-h].*$' --gr '^k.*$'
         This computes count and mode statistics on all field names beginning
          with a through h, grouped by all field names starting with k.
@@ -3662,6 +4028,44 @@ square   red
 circle   red
 </pre>
 
+With `-w {n}`, statistics are computed over a sliding window of the last up-to-`n`
+records -- within each group, when `-g` is used -- and one output record is emitted
+per input record, with the windowed statistics appended to it:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint --from example.csv stats1 -a mean,min,max -f quantity -w 4</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+color  shape    flag  k  index quantity rate   quantity_mean      quantity_min quantity_max
+yellow triangle true  1  11    43.6498  9.8870 43.6498            43.6498      43.6498
+red    square   true  2  15    79.2778  0.0130 61.4638            43.6498      79.2778
+red    circle   true  3  16    13.8103  2.9010 45.579299999999996 13.8103      79.2778
+red    square   false 4  48    77.5542  7.4670 53.573025          13.8103      79.2778
+purple triangle false 5  51    81.2290  8.5910 62.96782499999999  13.8103      81.229
+red    square   false 6  64    77.1991  9.5310 62.44815           13.8103      81.229
+purple triangle false 7  65    80.1405  5.8240 79.0307            77.1991      81.229
+yellow circle   true  8  73    63.9785  4.2370 75.636775          63.9785      81.229
+yellow circle   true  9  87    63.5058  8.3350 71.20597500000001  63.5058      80.1405
+purple square   false 10 91    72.3735  8.2430 69.999575          63.5058      80.1405
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --opprint --from example.csv stats1 -a mean -f quantity -g shape -w 2</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+color  shape    flag  k  index quantity rate   quantity_mean
+yellow triangle true  1  11    43.6498  9.8870 43.6498
+red    square   true  2  15    79.2778  0.0130 79.2778
+red    circle   true  3  16    13.8103  2.9010 13.8103
+red    square   false 4  48    77.5542  7.4670 78.416
+purple triangle false 5  51    81.2290  8.5910 62.4394
+red    square   false 6  64    77.1991  9.5310 77.37665
+purple triangle false 7  65    80.1405  5.8240 80.68475000000001
+yellow circle   true  8  73    63.9785  4.2370 38.8944
+yellow circle   true  9  87    63.5058  8.3350 63.742149999999995
+purple square   false 10 91    72.3735  8.2430 74.78630000000001
+</pre>
+
 ## stats2
 
 <pre class="pre-highlight-in-pair">
@@ -3714,14 +4118,14 @@ fields, optionally categorized by one or more fields.
 <b>  data/medium</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-x_y_cov    0.00004257482082749404
-x_y_corr   0.0005042001844473328
-y_y_cov    0.08461122467974005
-y_y_corr   1
-x2_xy_cov  0.041883822817793716
-x2_xy_corr 0.6301743420379936
-x2_y2_cov  -0.0003095372596253918
-x2_y2_corr -0.003424908876111875
+x_y_cov    0.00004257482082566858
+x_y_corr   0.0005042001844257111
+y_y_cov    0.08461122467974079
+y_y_corr   0.9999999999999998
+x2_xy_cov  0.041883822817793945
+x2_xy_corr 0.6301743420380003
+x2_y2_cov  -0.0003095372596260163
+x2_y2_corr -0.0034249088761188224
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -3730,12 +4134,12 @@ x2_y2_corr -0.003424908876111875
 <b>  data/medium</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-a   x_y_ols_m             x_y_ols_b          x_y_ols_n x_y_r2                  y_y_ols_m y_y_ols_b                           y_y_ols_n y_y_r2 xy_y2_ols_m        xy_y2_ols_b         xy_y2_ols_n xy_y2_r2
-pan 0.017025512736819345  0.500402892289764  2081      0.00028691820445815624  1         -0.00000000000000002890430283104539 2081      1      0.8781320866715664 0.11908230147563569 2081        0.4174982737731127
-eks 0.04078049236855813   0.4814020796765104 1965      0.0016461239223448218   1         0.00000000000000017862676354313703  1965      1      0.897872861169018  0.1073405443361234  1965        0.4556322386425451
-wye -0.03915349075204785  0.5255096523974457 1966      0.0015051268704373377   1         0.00000000000000004464425401127647  1966      1      0.8538317334220837 0.1267454301662969  1966        0.3899172181859931
-zee 0.0027812364960401333 0.5043070448033061 2047      0.000007751652858787357 1         0.00000000000000004819404567023685  2047      1      0.8524439912011011 0.12401684308018947 2047        0.39356598090006495
-hat -0.018620577041095272 0.5179005397264937 1941      0.00035200366460556604  1         -0.00000000000000003400445761787692 1941      1      0.8412305086345017 0.13557328318623207 1941        0.3687944261732266
+a   x_y_ols_m             x_y_ols_b           x_y_ols_n x_y_r2                  y_y_ols_m y_y_ols_b                             y_y_ols_n y_y_r2 xy_y2_ols_m        xy_y2_ols_b         xy_y2_ols_n xy_y2_r2
+pan 0.017025512736812257  0.5004028922897688  2081      0.00028691820445791755  1         -0.000000000000000006882525072941415  2081      1      0.878132086671562  0.1190823014756377  2081        0.417498273773113
+eks 0.04078049236856436   0.48140207967650595 1965      0.0016461239223452863   1         -0.0000000000000000006985898255926976 1965      1      0.8978728611690201 0.10734054433612346 1965        0.45563223864254937
+wye -0.03915349075203738  0.5255096523974393  1966      0.001505126870436518    1         0.00000000000000002039468694593543    1966      1      0.8538317334220695 0.12674543016630055 1966        0.38991721818598163
+zee 0.0027812364960471147 0.5043070448033024  2047      0.000007751652858826357 1         0.0000000000000000004126007383148411  2047      1      0.8524439912011091 0.12401684308018684 2047        0.3935659809000699
+hat -0.018620577041091303 0.517900539726491   1941      0.000352003664605413    1         -0.000000000000000008828267295311142  1941      1      0.8412305086345089 0.13557328318622974 1941        0.3687944261732296
 </pre>
 
 Here's an example simple line-fit. The `x` and `y`
@@ -3800,32 +4204,32 @@ We can do a linear regression on count remaining as a function of time: with `c 
 </pre>
 <pre class="pre-non-highlight-in-pair">
 color                   green
-upsec_count_pca_m       -32.75691673397728
-upsec_count_pca_b       1213.7227296044375
+upsec_count_pca_m       -32.75691673397739
+upsec_count_pca_b       1213.7227296044382
 upsec_count_pca_n       24
 upsec_count_pca_quality 0.9999839351341062
-donesec                 37.052410624028525
+donesec                 37.05241062402842
 
 color                   red
-upsec_count_pca_m       -37.367646434187435
-upsec_count_pca_b       3810.1334002923936
+upsec_count_pca_m       -37.36764643418728
+upsec_count_pca_b       3810.1334002923927
 upsec_count_pca_n       30
 upsec_count_pca_quality 0.9999894618183773
-donesec                 101.9634299688333
+donesec                 101.9634299688337
 
 color                   blue
-upsec_count_pca_m       -29.2312120633493
-upsec_count_pca_b       2698.9328203182517
+upsec_count_pca_m       -29.231212063348718
+upsec_count_pca_b       2698.932820318248
 upsec_count_pca_n       25
-upsec_count_pca_quality 0.9999590846136102
-donesec                 92.33051350964094
+upsec_count_pca_quality 0.9999590846136103
+donesec                 92.33051350964266
 
 color                   purple
-upsec_count_pca_m       -39.030097447953594
-upsec_count_pca_b       979.9883413064917
+upsec_count_pca_m       -39.03009744795348
+upsec_count_pca_b       979.9883413064911
 upsec_count_pca_n       21
 upsec_count_pca_quality 0.9999908956206317
-donesec                 25.108529196302943
+donesec                 25.108529196302996
 </pre>
 
 ## step
@@ -3857,15 +4261,15 @@ Options:
 
 Names of steppers for -a, comma-separated, one or more of:
   counter    Count instances of field(s) between successive records
-  delta      Compute differences in field(s) between successive records
+  delta      Compute differences in field(s) between successive records. Use delta or equivalently delta_1 for the previous record, or delta_{n} for n records back.
   ewma       Exponentially weighted moving average over successive records
   from-first Compute differences in field(s) from first record
-  ratio      Compute ratios in field(s) between successive records
+  ratio      Compute ratios in field(s) between successive records. Use ratio or equivalently ratio_1 for the previous record, or ratio_{n} for n records back.
   rprod      Compute running products of field(s) between successive records
   rsum       Compute running sums of field(s) between successive records
-  shift      Alias for shift_lag
-  shift_lag  Include value(s) in field(s) from the previous record, if any
-  shift_lead Include value(s) in field(s) from the next record, if any
+  shift      Alias for shift_lag. Use shift or equivalently shift_1 for the previous record, or shift_{n} for n records back.
+  shift_lag  Include value(s) in field(s) from the previous record, if any. Use shift_lag or equivalently shift_lag_1 for the previous record, or shift_lag_{n} for n records back.
+  shift_lead Include value(s) in field(s) from the next record, if any. Use shift_lead or equivalently shift_lead_1 for the next record, or shift_lead_{n} for n records forward.
   slwin      Sliding-window averages over m records back and n forward. E.g. slwin_7_2 for 7 back and 2 forward.
 
 Examples:
@@ -3875,6 +4279,12 @@ Examples:
   mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y
   mlr step -a ewma -d 0.1,0.9 -o smooth,rough -f x,y -g group_name
   mlr step -a slwin_9_0,slwin_0_9 -f x
+  mlr step -a shift_lag_12 -f sales
+
+The shift, shift_lag, shift_lead, delta, and ratio steppers accept an
+optional trailing count: shift_lag_{n} refers n records back, and
+shift_lead_{n} refers n records forward. The plain forms are equivalent
+to a count of 1: e.g. shift_lag is the same as shift_lag_1.
 
 Please see https://miller.readthedocs.io/en/latest/reference-verbs.html#filter or
 https://en.wikipedia.org/wiki/Moving_average#Exponential_moving_average
@@ -3923,6 +4333,29 @@ pan pan 11    0.7930488423451967     0.6505816637259333     0.5026260055412137  
 zee pan 12    0.3676141320555616     0.23614420670296965    0.5985540091064224     -0.23093987705086083    1.4932943012538389  3
 eks pan 13    0.4915175580479536     0.7709126592971468     0.6117840605678454     -0.1202665025198918     2.2433809772769036  4
 eks zee 14    0.5207382318405251     0.34141681118811673    0.4915175580479536     0.02922067379257154     2.7641192091174287  5
+</pre>
+
+The `shift`, `shift_lag`, `shift_lead`, `delta`, and `ratio` steppers accept an optional trailing count: `shift_lag_{n}` refers `n` records back, and `shift_lead_{n}` refers `n` records forward. The plain forms are equivalent to a count of 1: e.g. `shift_lag` is the same as `shift_lag_1`.
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --opprint step -a shift_lag,shift_lag_3,delta_3 -f x data/medium | head -15</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a   b   i     x                      y                      x_shift_lag            x_shift_lag_3          x_delta_3
+pan pan 1     0.3467901443380824     0.7268028627434533     -                      -                      0
+eks pan 2     0.7586799647899636     0.5221511083334797     0.3467901443380824     -                      0
+wye wye 3     0.20460330576630303    0.33831852551664776    0.7586799647899636     -                      0
+eks wye 4     0.38139939387114097    0.13418874328430463    0.20460330576630303    0.3467901443380824     0.03460924953305855
+wye pan 5     0.5732889198020006     0.8636244699032729     0.38139939387114097    0.7586799647899636     -0.185391044987963
+zee pan 6     0.5271261600918548     0.49322128674835697    0.5732889198020006     0.20460330576630303    0.3225228543255517
+eks zee 7     0.6117840605678454     0.1878849191181694     0.5271261600918548     0.38139939387114097    0.23038466669670443
+zee wye 8     0.5985540091064224     0.976181385699006      0.6117840605678454     0.5732889198020006     0.02526508930442184
+hat wye 9     0.03144187646093577    0.7495507603507059     0.5985540091064224     0.5271261600918548     -0.495684283630919
+pan wye 10    0.5026260055412137     0.9526183602969864     0.03144187646093577    0.6117840605678454     -0.10915805502663167
+pan pan 11    0.7930488423451967     0.6505816637259333     0.5026260055412137     0.5985540091064224     0.19449483323877426
+zee pan 12    0.3676141320555616     0.23614420670296965    0.7930488423451967     0.03144187646093577    0.3361722555946258
+eks pan 13    0.4915175580479536     0.7709126592971468     0.3676141320555616     0.5026260055412137     -0.01110844749326012
+eks zee 14    0.5207382318405251     0.34141681118811673    0.4915175580479536     0.7930488423451967     -0.27231061050467154
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -4112,9 +4545,9 @@ distinct_count 5      5      10000              10000                  10000
 mode           pan    wye    1                  0.3467901443380824     0.7268028627434533
 sum            0      0      50005000           4986.019681679581      5062.057444929905
 mean           -      -      5000.5             0.49860196816795804    0.5062057444929905
-stddev         -      -      2886.8956799071675 0.29029251511440074    0.2908800864269331
-var            -      -      8334166.666666667  0.08426974433144457    0.08461122467974005
-skewness       -      -      0                  -0.0006899591185517494 -0.01784976012013298
+stddev         -      -      2886.8956799071675 0.29029251511440146    0.29088008642693436
+var            -      -      8334166.666666667  0.084269744331445      0.08461122467974079
+skewness       -      -      0                  -0.0006899591185349476 -0.017849760120096262
 minlen         3      3      1                  15                     13
 maxlen         3      3      5                  22                     22
 min            eks    eks    1                  0.00004509679127584487 0.00008818962627266114
@@ -4782,10 +5215,26 @@ Options:
                             empty string.
 -f {a,b,c}                  Specify field names to be operated on; others are
                             not modified and operation is streaming.
+--from-header               Operate on the field names from the header line of
+                            the current input file; others are not modified and
+                            operation is streaming. Use this with --ragged to
+                            fill in the trailing fields of data lines which are
+                            shorter than the header line. Applies to CSV, TSV,
+                            CSV-lite, PPRINT, and markdown input, and does
+                            nothing for input formats without a header line. Can
+                            be used with -f.
+--only-header               Stream records with exactly the fields in each input
+                            header, in header order. Fill missing fields and
+                            discard extra fields. Uses the reader's field names,
+                            including implicit headers. Has no effect on formats
+                            without headers. Incompatible with -f.
 -h|--help                   Show this message.
 Example: if the input is two records, one being 'a=1,b=2' and the other
 being 'b=3,c=4', then the output is the two records 'a=1,b=2,c=' and
 'a=,b=3,c=4'.
+Example: if the CSV input has header line 'a,b,c' and data lines '1,2' and
+'4,5,6', then 'mlr --csv --ragged unsparsify --from-header' gives 'a,b,c',
+'1,2,', and '4,5,6'.
 </pre>
 
 Examples:
@@ -4889,3 +5338,55 @@ a b v u w x
 1 - 2 - - 3
 - - 1 - 2 -
 </pre>
+
+<pre class="pre-highlight-in-pair">
+<b>cat data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a,b,c
+1,2,3
+4,5
+7,8,9,10
+</pre>
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --icsv --ojson --allow-ragged-csv-input unsparsify --from-header data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+[
+{
+  "a": 1,
+  "b": 2,
+  "c": 3
+},
+{
+  "a": 4,
+  "b": 5,
+  "c": ""
+},
+{
+  "a": 7,
+  "b": 8,
+  "c": 9,
+  "4": 10
+}
+]
+</pre>
+
+To fit both short and long rows to the input header while streaming:
+
+<pre class="pre-highlight-in-pair">
+<b>mlr --csv --ragged unsparsify --only-header data/het/ragged.csv</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+a,b,c
+1,2,3
+4,5,
+7,8,9
+</pre>
+
+The fields come from the input reader. With `--implicit-csv-header`, the first
+row supplies the column count and the field names are numbers. `--fill-with`
+fills missing fields and preserves existing empty values. When
+`--no-dedupe-field-names` makes a reader overwrite a repeated key, the value
+available to `unsparsify` is the last one read.

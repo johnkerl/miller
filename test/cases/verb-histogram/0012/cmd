@@ -1,0 +1,1 @@
+mlr --ijson --ojson histogram -f x,y --auto --nbins 2 test/input/json-null-values.json

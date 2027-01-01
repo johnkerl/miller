@@ -350,7 +350,7 @@ used within subsequent DSL statements. See also "Regular expressions" at ` + lib
 		{
 			name:  "strmatchx",
 			class: FUNC_CLASS_STRING,
-			help:  `Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the ` + "`=~` operator. As well, while the `=~` operator limits matches to \\1 through \\9, an arbitrary number are supported here.",
+			help:  `Extended information for whether the stringable first argument matches the regular-expression second argument. Regex captures are provided in the return-value map; \1, \2, etc. are not set, in contrast to the ` + "`=~` operator. As well, while the `=~` operator limits matches to \\1 through \\9, an arbitrary number are supported here. The positions in full_start, full_end, starts, and ends are 1-up character (not byte) positions, as with substr1.",
 			examples: []string{
 				`strmatchx("a", "abc") returns:`,
 				`  {`,
@@ -949,14 +949,14 @@ is normally distributed.`,
 		{
 			name:         "max",
 			class:        FUNC_CLASS_MATH,
-			help:         `Max of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.`,
+			help:         `Max of n numbers. With mixed types, numbers < booleans < empty < strings, so empty wins against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.`,
 			variadicFunc: bifs.BIF_max_variadic,
 		},
 
 		{
 			name:         "min",
 			class:        FUNC_CLASS_MATH,
-			help:         `Min of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.`,
+			help:         `Min of n numbers. With mixed types, numbers < booleans < empty < strings, so empty loses against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.`,
 			variadicFunc: bifs.BIF_min_variadic,
 		},
 
@@ -1094,6 +1094,17 @@ is normally distributed.`,
 			unaryFunc: bifs.BIF_null_count,
 			examples: []string{
 				`null_count(["a", "", "c"]) is 1`,
+			},
+		},
+
+		{
+			name:      "sparkline",
+			class:     FUNC_CLASS_STATS,
+			help:      `Returns a string of Unicode block characters (one of ▁▂▃▄▅▆▇█ per element) representing the relative magnitudes of values in an array or map, for a compact ASCII/Unicode bar chart. Returns error for non-array/non-map types.`,
+			unaryFunc: bifs.BIF_sparkline,
+			examples: []string{
+				`sparkline([1,2,3,4,5,6,7,8]) is "▁▂▃▄▅▆▇█"`,
+				`sparkline([3,3,3]) is "▁▁▁"`,
 			},
 		},
 
@@ -1337,6 +1348,26 @@ is normally distributed.`,
 
 		// ----------------------------------------------------------------
 		// FUNC_CLASS_TIME
+
+		{
+			name:  "datediff",
+			class: FUNC_CLASS_TIME,
+			help: `Computes the difference between two dates, like the spreadsheet DATEDIF function.
+The first two arguments are int/float seconds since the epoch (as from strptime); the third is
+one of "y", "m", or "d" for complete years, complete months, or days between the two dates,
+or "ym", "yd", or "md" for months ignoring years, days ignoring years, or days ignoring months
+and years, respectively (case-insensitive). Differences are computed on calendar dates in GMT,
+ignoring any time-of-day parts. The result is negative if the first date is after the second.`,
+			examples: []string{
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "y")  = 3`,
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "m")  = 40`,
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "d")  = 1230`,
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "ym") = 4`,
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "yd") = 134`,
+				`datediff(strptime("2020-01-01", "%Y-%m-%d"), strptime("2023-05-15", "%Y-%m-%d"), "md") = 14`,
+			},
+			ternaryFunc: bifs.BIF_datediff,
+		},
 
 		{
 			name:  "gmt2sec",
@@ -2071,7 +2102,7 @@ Note that NaN has the property that NaN != NaN, so you need 'is_nan(x)' rather t
 			name:  "fmtnum",
 			class: FUNC_CLASS_CONVERSION,
 			help: `Convert int/float/bool to string using printf-style format string (https://pkg.go.dev/fmt), e.g.
-'$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. This function recurses on array and map values.`,
+'$s = fmtnum($n, "%08d")' or '$t = fmtnum($n, "%.6e")'. Miller-specific extension: "%_d" and "%_f" for comma-separated thousands. Text after the conversion verb is kept, e.g. 'fmtnum($n, "%d items")'. This function recurses on array and map values.`,
 			binaryFunc: bifs.BIF_fmtnum,
 			examples: []string{
 				`$y = fmtnum($x, "%.6f")`,

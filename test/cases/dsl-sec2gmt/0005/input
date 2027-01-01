@@ -1,0 +1,5 @@
+t,note
+1500000000.123456,float
+1500000000,int
+hello,string
+,empty

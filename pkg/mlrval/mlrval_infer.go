@@ -89,13 +89,15 @@ var leadingZeroAsIntInferrerTable []tInferrer = []tInferrer{
 	inferMaybeFloat,
 }
 
-// inferDecimalInt parses a base-10 integer or keeps the value as a string.
+// inferDecimalInt parses a base-10 integer. Digit strings which are too large
+// for 64 bits are scanned as float, as for other numbers which are not
+// scannable as int.
 func inferDecimalInt(mv *Mlrval) *Mlrval {
 	intval, err := strconv.ParseInt(mv.printrep, 10, 64)
 	if err == nil {
 		return mv.SetFromPrevalidatedIntString(mv.printrep, intval)
 	}
-	return mv.SetFromString(mv.printrep)
+	return inferMaybeFloat(mv)
 }
 
 // inferLeadingZeroDecimalIntAsInt parses base-10 integers when leading zeros are allowed.
@@ -104,7 +106,7 @@ func inferLeadingZeroDecimalIntAsInt(mv *Mlrval) *Mlrval {
 	if err == nil {
 		return mv.SetFromPrevalidatedIntString(mv.printrep, intval)
 	}
-	return mv.SetFromString(mv.printrep)
+	return inferMaybeFloat(mv)
 }
 
 // inferOctalInt parses explicit 0o-prefixed octal integers.

@@ -27,7 +27,7 @@ These fall into categories as follows:
 
 * `awk`-like functionality: [filter](reference-verbs.md#filter), [put](reference-verbs.md#put), [sec2gmt](reference-verbs.md#sec2gmt), [sec2gmtdate](reference-verbs.md#sec2gmtdate), [step](reference-verbs.md#step), [tee](reference-verbs.md#tee).
 
-* Statistically oriented: [bar](reference-verbs.md#bar), [bootstrap](reference-verbs.md#bootstrap), [decimate](reference-verbs.md#decimate), [histogram](reference-verbs.md#histogram), [least-frequent](reference-verbs.md#least-frequent), [most-frequent](reference-verbs.md#most-frequent), [sample](reference-verbs.md#sample), [shuffle](reference-verbs.md#shuffle), [stats1](reference-verbs.md#stats1), [stats2](reference-verbs.md#stats2).
+* Statistically oriented: [bar](reference-verbs.md#bar), [bootstrap](reference-verbs.md#bootstrap), [decimate](reference-verbs.md#decimate), [histogram](reference-verbs.md#histogram), [least-frequent](reference-verbs.md#least-frequent), [most-frequent](reference-verbs.md#most-frequent), [rank](reference-verbs.md#rank), [sample](reference-verbs.md#sample), [shuffle](reference-verbs.md#shuffle), [sparkline](reference-verbs.md#sparkline), [stats1](reference-verbs.md#stats1), [stats2](reference-verbs.md#stats2).
 
 * Particularly oriented toward [Record Heterogeneity](record-heterogeneity.md), although all Miller commands can handle heterogeneous records: [group-by](reference-verbs.md#group-by), [group-like](reference-verbs.md#group-like), [having-fields](reference-verbs.md#having-fields).
 
@@ -127,6 +127,32 @@ orange 0.4802164827586204  290
 green  0.5129018241860459  1075
 GENMD-EOF
 
+## bootstrap-ci
+
+GENMD-RUN-COMMAND
+mlr bootstrap-ci --help
+GENMD-EOF
+
+While [bootstrap](reference-verbs.md#bootstrap) emits a single resampling of the input records -- leaving
+the statistics to a subsequent [stats1](reference-verbs.md#stats1) -- `bootstrap-ci` repeats the resampling
+many times, computes the requested statistics on each resample, and reports confidence intervals taken from
+percentiles of the resampled statistics. For example, to put 95% confidence intervals on the per-color means
+of the `u` column:
+
+<!--- hard-coded, not live-code, since random sampling would generate different data on each doc run
+    which would needlessly complicate git diff; this run is reproducible using --seed 12345 -->
+
+GENMD-CARDIFY-HIGHLIGHT-ONE
+mlr --c2p --seed 12345 bootstrap-ci -f u -g color data/colored-shapes.csv
+color  u_mean              u_mean_lo           u_mean_hi
+yellow 0.4971291160651098  0.4824881075725413  0.512947563340412
+red    0.49255964641241273 0.4843660191769008  0.5009657815126062
+purple 0.49400496322241666 0.47856893607705775 0.5107408590192641
+green  0.5048610595130744  0.48776011181244316 0.5226325915238951
+blue   0.5177171537414964  0.5042351204081628  0.532012486394558
+orange 0.49053241584158375 0.4593377557755773  0.523765551155115
+GENMD-EOF
+
 ## case
 
 GENMD-RUN-COMMAND
@@ -185,6 +211,13 @@ GENMD-EOF
 
 GENMD-RUN-COMMAND
 mlr --csv cat -n data/a.csv data/b.csv
+GENMD-EOF
+
+To keep every record and number selected rows, use `--start` and `--step`.
+This example writes `1`, an empty field, `3`, and so on. With `-g`, the record numbers are counted separately within each group.
+
+GENMD-RUN-COMMAND
+mlr --csv cat -N row --start 1 --step 2 data/a.csv data/b.csv
 GENMD-EOF
 
 GENMD-RUN-COMMAND
@@ -356,6 +389,27 @@ GENMD-EOF
 GENMD-RUN-COMMAND
 mlr --csv fill-down -a -f b data/fillable.csv
 GENMD-EOF
+
+Use `-g` to keep the last value for each group, even when records are interleaved.
+For example, the first reading for B stays empty, and the last reading for A comes from A.
+
+GENMD-RUN-COMMAND
+printf 'site,v\nA,1\nB,\nB,2\nA,\n' | mlr --csv fill-down -g site -f v
+GENMD-EOF
+
+To fill upward from the next reading at the same site on the same day, reverse the
+records before and after filling. Unlike `fill-down`, `tac` buffers the entire input.
+
+```sh
+mlr --csv tac then fill-down -g site,day -f v then tac readings.csv
+```
+
+To fill in both directions, fill downward first. The reverse pass then fills
+only leading gaps in each group with its first available reading.
+
+```sh
+mlr --csv fill-down -g site,day -f v then tac then fill-down -g site,day -f v then tac readings.csv
+```
 
 ## fill-empty
 
@@ -579,6 +633,14 @@ mlr --opprint put '$x2=$x**2;$x3=$x2*$x' \
   data/medium
 GENMD-EOF
 
+Use `-s` for a compact one-line Unicode sparkline per field, rather than one output record per bin. Note this sparklines the *binned counts* -- i.e. the shape of the value distribution -- not the field's raw values in record order; for the latter, use [sparkline](reference-verbs.md#sparkline) instead:
+
+GENMD-RUN-COMMAND
+mlr --opprint put '$x2=$x**2;$x3=$x2*$x' \
+  then histogram -f x,x2,x3 --lo 0 --hi 1 --nbins 10 -s \
+  data/medium
+GENMD-EOF
+
 ## join
 
 GENMD-RUN-COMMAND
@@ -629,10 +691,35 @@ GENMD-RUN-COMMAND
 mlr --csvlite --opprint join -j a --lp left_ --rp right_ -f data/self-join.csv data/self-join.csv
 GENMD-EOF
 
+With several right input files, `--rp-list old_,new_` prefixes fields from the
+first file with `old_` and fields from each later file with `new_`. This also
+applies to unpaired right records emitted by `--ur`. For CSV output, add
+`then unsparsify` to collect the prefixed fields under one header.
+
 Use zero join columns:
 
 GENMD-RUN-COMMAND
 mlr --csvlite --opprint join -j "" --lp left_ --rp right_ -f data/self-join.csv data/self-join.csv
+GENMD-EOF
+
+By default, records with an empty-string value in a join field are joined just like any other value -- so two records which are both missing an ID, say, will be paired with one another even though that's rarely what's wanted:
+
+GENMD-RUN-COMMAND
+mlr --csv cat data/join-ignore-empty-left.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --csv cat data/join-ignore-empty-right.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --csv join -j id -f data/join-ignore-empty-left.csv data/join-ignore-empty-right.csv
+GENMD-EOF
+
+Use `--ignore-empty` to instead treat an empty-string join-field value as if the field were absent, on both the left and right files. Such records are never paired -- not even with one another:
+
+GENMD-RUN-COMMAND
+mlr --csv join --ignore-empty -j id -f data/join-ignore-empty-left.csv data/join-ignore-empty-right.csv
 GENMD-EOF
 
 ## json-parse
@@ -772,6 +859,19 @@ GENMD-RUN-COMMAND
 mlr nest -h
 GENMD-EOF
 
+Use a field-name pattern to join a variable number of columns in each record.
+For example, a CSV with columns `id,tag:0,tag:1,tag:2` and a row `1,red,,blue`
+produces `1,red;blue` under the header `id,tag` with this command:
+
+```sh
+mlr --csv nest --implode --values --across-fields -r '^tag:[0-9]+$' -o tag input.csv
+```
+
+Matching values are joined in field order. Empty strings are skipped. A record
+with only empty matches gets an empty output field. Records with no matching
+field pass through. The result occupies the first matching field’s position.
+If the output name belongs to a separate, nonmatching field, that field is updated in place.
+
 ## nothing
 
 GENMD-RUN-COMMAND
@@ -787,6 +887,39 @@ GENMD-EOF
 ### Features which put shares with filter
 
 Please see the [DSL reference](reference-dsl.md) for more information about the expression language for `mlr put`.
+
+## rank
+
+GENMD-RUN-COMMAND
+mlr rank --help
+GENMD-EOF
+
+For example, suppose you have the following CSV file:
+
+GENMD-INCLUDE-ESCAPED(data/rank-example.csv)
+
+Then we can rank each record's `x` among all records:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint rank -f x data/rank-example.csv
+GENMD-EOF
+
+Using `-g` we can rank within each group instead:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint rank -f x -g g data/rank-example.csv
+GENMD-EOF
+
+By default `rank` is a two-pass algorithm: it retains all input records so that it can compute
+ranks which don't depend on input order, even when same-valued records aren't adjacent to one
+another. If you know your input is already sorted on the field(s) you're ranking by -- e.g. by
+piping through `mlr sort` first -- then `--sorted` computes ranks in a single streaming pass
+and O(1) space instead, by comparing each record only to the one immediately before it (within
+its group, if `-g` is given):
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint sort -f g -nf x then rank -f x -g g --sorted data/rank-example.csv
+GENMD-EOF
 
 ## regularize
 
@@ -1017,6 +1150,22 @@ GENMD-RUN-COMMAND
 mlr --ijson --opprint sort-within-records data/sort-within-records.json
 GENMD-EOF
 
+## sparkline
+
+GENMD-RUN-COMMAND
+mlr sparkline --help
+GENMD-EOF
+
+This reduces one or more numeric fields, in input-record order, to a compact
+Unicode sparkline -- a quick way to eyeball a trend across records without
+plotting software. Contrast with [histogram](reference-verbs.md#histogram)
+`-s`, which sparklines the *distribution* of a field's values (binned by
+value, order-independent) rather than the field's values in record order.
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint sparkline -f index,quantity,rate example.csv
+GENMD-EOF
+
 ## sparsify
 
 GENMD-RUN-COMMAND
@@ -1028,6 +1177,14 @@ GENMD-EOF
 GENMD-RUN-COMMAND
 mlr split --help
 GENMD-EOF
+
+Use `-b` instead of `-n` when records vary in length and each file has a size limit.
+For example, `mlr --csv split -b 100MB input.csv` writes files of at most 100,000,000 bytes
+each. Use `100MiB` for 104,857,600 bytes, or specify an exact byte count without a suffix.
+
+The limit applies to the **output** after formatting, including quoting, line endings, and
+each file's header. Records stay in order and are never split between files. If one record
+cannot fit in a new file, Miller stops with an error and leaves the earlier files in place.
 
 ## ssub
 
@@ -1073,6 +1230,18 @@ GENMD-EOF
 
 GENMD-RUN-COMMAND
 mlr --c2p stats1 -a mode -f color -g shape data/colored-shapes.csv
+GENMD-EOF
+
+With `-w {n}`, statistics are computed over a sliding window of the last up-to-`n`
+records -- within each group, when `-g` is used -- and one output record is emitted
+per input record, with the windowed statistics appended to it:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint --from example.csv stats1 -a mean,min,max -f quantity -w 4
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint --from example.csv stats1 -a mean -f quantity -g shape -w 2
 GENMD-EOF
 
 ## stats2
@@ -1136,6 +1305,12 @@ GENMD-EOF
 
 GENMD-RUN-COMMAND
 mlr --opprint step -a shift,delta,rsum,counter -f x -g a data/medium | head -15
+GENMD-EOF
+
+The `shift`, `shift_lag`, `shift_lead`, `delta`, and `ratio` steppers accept an optional trailing count: `shift_lag_{n}` refers `n` records back, and `shift_lead_{n}` refers `n` records forward. The plain forms are equivalent to a count of 1: e.g. `shift_lag` is the same as `shift_lag_1`.
+
+GENMD-RUN-COMMAND
+mlr --opprint step -a shift_lag,shift_lag_3,delta_3 -f x data/medium | head -15
 GENMD-EOF
 
 GENMD-RUN-COMMAND
@@ -1412,3 +1587,23 @@ GENMD-EOF
 GENMD-RUN-COMMAND
 mlr --ijson --opprint unsparsify -f a,b,u,v,w,x then regularize data/sparse.json
 GENMD-EOF
+
+GENMD-RUN-COMMAND
+cat data/het/ragged.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --ojson --allow-ragged-csv-input unsparsify --from-header data/het/ragged.csv
+GENMD-EOF
+
+To fit both short and long rows to the input header while streaming:
+
+GENMD-RUN-COMMAND
+mlr --csv --ragged unsparsify --only-header data/het/ragged.csv
+GENMD-EOF
+
+The fields come from the input reader. With `--implicit-csv-header`, the first
+row supplies the column count and the field names are numbers. `--fill-with`
+fills missing fields and preserves existing empty values. When
+`--no-dedupe-field-names` makes a reader overwrite a repeated key, the value
+available to `unsparsify` is the last one read.

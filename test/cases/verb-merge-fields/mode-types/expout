@@ -1,0 +1,16 @@
+[
+{
+  "a": 7,
+  "b": 8,
+  "c": 7,
+  "out_mode": 7,
+  "out_antimode": 8
+},
+{
+  "a": "x",
+  "b": "y",
+  "c": "y",
+  "out_mode": "y",
+  "out_antimode": "x"
+}
+]

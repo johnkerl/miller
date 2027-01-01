@@ -9,7 +9,7 @@
   "null_count": 1,
   "distinct_count": 2,
   "min": 1,
-  "max": "",
+  "max": 1,
   "values": [1, ""]
 },
 {
@@ -22,7 +22,7 @@
   "null_count": 2,
   "distinct_count": 2,
   "min": 2,
-  "max": "",
+  "max": 2,
   "values": [2, ""]
 },
 {
@@ -34,7 +34,7 @@
   "count": 3,
   "null_count": 1,
   "distinct_count": 3,
-  "min": "",
+  "min": "hello",
   "max": "hurrah",
   "values": ["hello", "", "hurrah"]
 }

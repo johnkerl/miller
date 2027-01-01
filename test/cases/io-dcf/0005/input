@@ -1,0 +1,15 @@
+Package: foo
+Depends: libc6 (>= 2.0),
+ libfoo (>= 1.2),
+ libbar
+Description: short
+ paragraph one
+ .
+ paragraph two
+Version: 1
+
+Package: bar
+Description: final blank line is kept
+ text
+ .
+Version: 2

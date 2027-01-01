@@ -1,0 +1,27 @@
+a   b   i x          y          x_delta    x_shift_lead x_1_1
+pan pan 1 0.34679014 0.72680286 0          0.75867996   0.55273505
+eks pan 2 0.75867996 0.52215111 0.41188982 0.20460331   0.43669114
+
+aaa b   i x          y          x_delta     x_shift_lead x_1_1
+wye wye 3 0.20460331 0.33831853 -0.55407666 0.38139939   0.44822755
+
+a   bbb i x          y          x_delta    x_1_1
+eks wye 4 0.38139939 0.13418874 0.17679609 0.29300135
+
+a   b   i xxx        y
+wye pan 5 0.57328892 0.86362447
+
+a   b   i x          y          x_delta x_shift_lead x_1_1
+zee pan 6 0.52712616 0.49322129 0       0.61178406   0.56945511
+
+a   b   iii x          y          x_delta    x_shift_lead x_1_1
+eks zee 7   0.61178406 0.18788492 0.08465790 0.59855401   0.57915474
+
+a   b   i x          yyy        x_delta     x_shift_lead x_1_1
+zee wye 8 0.59855401 0.97618139 -0.01323005 0.03144188   0.41392665
+
+aaa bbb i x          y          x_delta     x_shift_lead x_1_1
+hat wye 9 0.03144188 0.74955076 -0.56711213 0.50262601   0.37754063
+
+a   b   i  x          y          x_delta    x_shift_lead x_1_1
+pan wye 10 0.50262601 0.95261836 0.47118413 -            0.26703394

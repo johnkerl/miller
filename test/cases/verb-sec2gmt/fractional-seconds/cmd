@@ -1,0 +1,1 @@
+mlr --opprint put '$u = $t' then sec2gmt -3 u ${CASEDIR}/input

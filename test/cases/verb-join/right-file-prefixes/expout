@@ -1,0 +1,4 @@
+id,left_label,first_val,later_val
+1,L1,A,
+2,L2,,B
+3,,,C

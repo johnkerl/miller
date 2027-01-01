@@ -1,4 +1,4 @@
-<!---  PLEASE DO NOT EDIT DIRECTLY. EDIT THE .md.in FILE PLEASE. --->
+<!--  PLEASE DO NOT EDIT DIRECTLY. EDIT THE .md.in FILE PLEASE. -->
 <div>
 <span class="quicklinks">
 Quick links:
@@ -72,7 +72,7 @@ Anything from a `#` character to the end of the line is a code comment.
 </pre>
 <pre class="pre-non-highlight-in-pair">
 x_y_corr
--0.7479940285189345
+-0.747994028518931
 </pre>
 
 ## Expressions from files

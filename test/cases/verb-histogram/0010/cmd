@@ -1,0 +1,1 @@
+mlr --opprint histogram -f x,y,z --auto --nbins 4 test/input/nullvals.dkvp

@@ -43,6 +43,20 @@ type TReaderOptions struct {
 	IPSRegex         *regexp.Regexp
 	DedupeFieldNames bool
 
+	// Name of the most recent flag (e.g. "--icsv", "--d2m") which changed
+	// InputFileFormat, if any. Maintained centrally by FlagTable.Parse; used
+	// by flags like --md-aligned to detect -- and refuse -- silently
+	// overriding an input format an earlier flag already explicitly chose.
+	inputFormatSetByFlag string
+	// InputFileFormat as of just before the flag currently being parsed by
+	// FlagTable.Parse started running. FlagTable.Parse briefly poisons the
+	// live InputFileFormat field (to "") for the duration of each flag's
+	// parser call, to detect whether that parser assigns to it at all; a
+	// parser that itself needs to inspect the pre-existing format (as
+	// --md-aligned's conflict check does) must read this field instead of
+	// the live one, which is meaningless while poisoned.
+	inputFormatBeforeThisFlag string
+
 	// If unspecified on the command line, these take input-format-dependent
 	// defaults.  E.g. default FS is comma for DKVP but space for NIDX;
 	// default AllowRepeatIFS is false for CSV but true for PPRINT.
@@ -58,11 +72,20 @@ type TReaderOptions struct {
 	// CSV/TSV record-readers know that trivial records -- e.g. blank lines
 	// at the end of a CSV file -- are to be skipped rather than treated as
 	// fatal header/data length mismatches. See issue #1535.
-	SkipTrivialRecords   bool
+	SkipTrivialRecords bool
+	// Not settable by a main command-line flag of its own: this is set when the
+	// check verb is given -n. Controls how many input parse errors record-readers
+	// report before stopping:
+	//   0 (default): stop on the first error (normal Miller behavior)
+	//   > 0: report up to this many errors to stderr, then stop and exit 1
+	//   < 0: report all recoverable errors to stderr, then exit 1 (mlr check -n 0)
+	// See issue #284.
+	MaxInputErrors       int64
 	CSVLazyQuotes        bool
 	CSVTrimLeadingSpace  bool
 	BarredPprintInput    bool
 	IncrementImplicitKey bool
+	RecutilsArrays       bool
 
 	FixedWidthSpec string
 
@@ -92,6 +115,15 @@ type TWriterOptions struct {
 	OFS              string
 	OPS              string
 	FLATSEP          string
+
+	// Name of the most recent flag (e.g. "--ojson", "--d2m") which changed
+	// OutputFileFormat, if any. Maintained centrally by FlagTable.Parse; used
+	// by flags like --md-aligned to detect -- and refuse -- silently
+	// overriding an output format an earlier flag already explicitly chose.
+	outputFormatSetByFlag string
+	// OutputFileFormat as of just before the flag currently being parsed by
+	// FlagTable.Parse started running. See TReaderOptions.inputFormatBeforeThisFlag.
+	outputFormatBeforeThisFlag string
 
 	FlushOnEveryRecord             bool
 	flushOnEveryRecordWasSpecified bool

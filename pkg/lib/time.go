@@ -2,7 +2,12 @@ package lib
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,12 +24,65 @@ func SetTZFromEnv() error {
 	if tzenv == "" {
 		return nil
 	}
-	location, err := time.LoadLocation(tzenv)
+	name := strings.TrimPrefix(tzenv, ":")
+	var location *time.Location
+	var err error
+	if filepath.IsAbs(name) {
+		location, err = loadLocationFromTimezoneFile(name)
+	} else {
+		location, err = LoadLocation(name)
+	}
 	if err != nil {
 		return fmt.Errorf("TZ environment variable appears malformed: \"%s\"", tzenv)
 	}
 	time.Local = location
 	return nil
+}
+
+var locationCache = make(map[string]*time.Location)
+var locationCacheMutex sync.Mutex
+
+// LoadLocation is time.LoadLocation with a cache, since that reads and parses the zone's file on every call.
+func LoadLocation(name string) (*time.Location, error) {
+	locationCacheMutex.Lock()
+	location, ok := locationCache[name]
+	locationCacheMutex.Unlock()
+	if ok {
+		return location, nil
+	}
+
+	// Names from record fields are slices of the input line, so don't keep that in memory.
+	name = strings.Clone(name)
+	location, err := time.LoadLocation(name)
+	// Assigning to ENV["TZ"] changes what "Local" means, so don't cache it.
+	if err == nil && name != "Local" {
+		locationCacheMutex.Lock()
+		// Names can come from record fields, and one zone has many valid spellings.
+		if len(locationCache) < cacheMaxSize {
+			locationCache[name] = location
+		}
+		locationCacheMutex.Unlock()
+	}
+	return location, err
+}
+
+func loadLocationFromTimezoneFile(name string) (*time.Location, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+
+	// Match the Go time package's limit instead of reading an unbounded file.
+	const maxTimezoneFileSize = 10 << 20
+	data, err := io.ReadAll(io.LimitReader(file, maxTimezoneFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxTimezoneFileSize {
+		return nil, fmt.Errorf("timezone file exceeds %d bytes", maxTimezoneFileSize)
+	}
+	return time.LoadLocationFromTZData(name, data)
 }
 
 func Sec2GMT(epochSeconds float64, numDecimalPlaces int) string {
@@ -55,14 +113,7 @@ func Nsec2LocationTime(epochNanoseconds int64, numDecimalPlaces int, location *t
 // false, use UTC.  Else if location is nil, use $TZ environment variable. Else
 // use the specified location.
 func secToFormattedTime(epochSeconds float64, numDecimalPlaces int, doLocal bool, location *time.Location) string {
-	intPart := int64(epochSeconds)
-	fractionalPart := epochSeconds - float64(intPart)
-	if fractionalPart < 0 {
-		intPart -= 1
-		fractionalPart += 1.0
-	}
-
-	t := time.Unix(intPart, int64(fractionalPart*1e9))
+	t := time.Unix(splitEpochSeconds(epochSeconds))
 	return goTimeToFormattedTime(t, numDecimalPlaces, doLocal, location)
 }
 
@@ -136,6 +187,24 @@ func goTimeToFormattedTime(t time.Time, numDecimalPlaces int, doLocal bool, loca
 	}
 }
 
+// splitEpochSeconds splits float seconds into whole seconds and nanoseconds, both negative for times before the epoch.
+// The nanoseconds are taken from the number's shortest decimal representation, which is how Miller prints computed
+// floats, rather than from its binary value: the float closest to 1500000000.3 is slightly less than that, so
+// truncating its binary value to milliseconds would give .299.
+func splitEpochSeconds(epochSeconds float64) (int64, int64) {
+	seconds := int64(epochSeconds)
+	if float64(seconds) == epochSeconds {
+		return seconds, 0
+	}
+
+	_, decimals, _ := strings.Cut(strconv.FormatFloat(epochSeconds, 'f', -1, 64), ".")
+	nanoseconds, _ := strconv.ParseInt((decimals + "000000000")[:9], 10, 64)
+	if epochSeconds < 0 {
+		nanoseconds = -nanoseconds
+	}
+	return seconds, nanoseconds
+}
+
 func EpochSecondsToGMT(epochSeconds float64) time.Time {
 	return epochSecondsToTime(epochSeconds, false, nil)
 }
@@ -161,9 +230,7 @@ func EpochNanosecondsToLocationTime(epochNanoseconds int64, location *time.Locat
 }
 
 func epochSecondsToTime(epochSeconds float64, doLocal bool, location *time.Location) time.Time {
-	intPart := int64(epochSeconds)
-	fractionalPart := epochSeconds - float64(intPart)
-	decimalPart := int64(fractionalPart * 1e9)
+	intPart, decimalPart := splitEpochSeconds(epochSeconds)
 	if doLocal {
 		if location == nil {
 			return time.Unix(intPart, decimalPart).Local()

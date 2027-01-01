@@ -187,7 +187,7 @@ func GetCovMatrix(
 // * Compute the covariance matrix for the x's and y's.
 //
 // * Find its eigenvalues and eigenvectors of the cov. (This is real-symmetric
-//   so Jacobi iteration is simple and fine.)
+//   so a Jacobi rotation is simple and fine.)
 //
 // * The principal eigenvector points in the direction of the fit.
 //

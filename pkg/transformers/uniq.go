@@ -377,14 +377,28 @@ func (tr *TransformerUniq) getFieldNamesForGrouping(
 	return tr.fieldNames
 }
 
+// With -x the fields kept can vary from record to record. Equal values
+// under different names (e.g. a=7 and b=7) belong to different groups.
+func (tr *TransformerUniq) withFieldNames(names []string, valuesKey string) string {
+	if !tr.invertFieldNames {
+		return valuesKey
+	}
+	var key mlrval.GroupingKeyBuilder
+	for _, name := range names {
+		key.Add(name)
+	}
+	key.Add(valuesKey)
+	return key.String()
+}
+
 func (tr *TransformerUniq) Transform(
 	inrecAndContext *types.RecordAndContext,
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
+	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
 }
 
 // Print each unique record only once, with uniqueness counts.  This means
@@ -394,7 +408,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecordsShowCounts(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -420,6 +434,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecordsShowCounts(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
 
+	return nil
 }
 
 // Print count of unique records.  This means non-streaming, with output at end
@@ -429,7 +444,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecordsShowNumDistinctOnly(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 		recordAsString := inrec.String()
@@ -447,6 +462,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecordsShowNumDistinctOnly(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 // Print each unique record only once (on first occurrence).
@@ -455,7 +471,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecords(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -469,6 +485,7 @@ func (tr *TransformerUniq) transformUniqifyEntireRecords(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerUniq) transformUnlashed(
@@ -476,7 +493,7 @@ func (tr *TransformerUniq) transformUnlashed(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -523,6 +540,7 @@ func (tr *TransformerUniq) transformUnlashed(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerUniq) transformNumDistinctOnly(
@@ -530,12 +548,14 @@ func (tr *TransformerUniq) transformNumDistinctOnly(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
-		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.getFieldNamesForGrouping(inrec))
+		fieldNames := tr.getFieldNamesForGrouping(inrec)
+		groupingKey, ok := inrec.GetSelectedValuesJoined(fieldNames)
 		if ok {
+			groupingKey = tr.withFieldNames(fieldNames, groupingKey)
 			iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 			if !present {
 				tr.countsByGroup.Put(groupingKey, int64(1))
@@ -554,6 +574,7 @@ func (tr *TransformerUniq) transformNumDistinctOnly(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerUniq) transformWithCounts(
@@ -561,7 +582,7 @@ func (tr *TransformerUniq) transformWithCounts(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
@@ -569,6 +590,7 @@ func (tr *TransformerUniq) transformWithCounts(
 
 		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(fieldNamesForGrouping)
 		if ok {
+			groupingKey = tr.withFieldNames(fieldNamesForGrouping, groupingKey)
 			iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 			if !present {
 				tr.countsByGroup.Put(groupingKey, int64(1))
@@ -603,6 +625,7 @@ func (tr *TransformerUniq) transformWithCounts(
 
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
 
 func (tr *TransformerUniq) transformWithoutCounts(
@@ -610,22 +633,24 @@ func (tr *TransformerUniq) transformWithoutCounts(
 	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 	inputDownstreamDoneChannel <-chan bool,
 	outputDownstreamDoneChannel chan<- bool,
-) {
+) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
 
-		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(tr.getFieldNamesForGrouping(inrec))
+		fieldNames := tr.getFieldNamesForGrouping(inrec)
+		groupingKey, selectedValues, ok := inrec.GetSelectedValuesAndJoined(fieldNames)
 		if !ok {
-			return
+			return nil
 		}
 
+		groupingKey = tr.withFieldNames(fieldNames, groupingKey)
 		iCount, present := tr.countsByGroup.GetWithCheck(groupingKey)
 		if !present {
 			tr.countsByGroup.Put(groupingKey, int64(1))
 			tr.valuesByGroup.Put(groupingKey, selectedValues)
 			outrec := mlrval.NewMlrmapAsRecord()
 
-			for i, fieldNameForGrouping := range tr.getFieldNamesForGrouping(inrec) {
+			for i, fieldNameForGrouping := range fieldNames {
 				outrec.PutCopy(
 					fieldNameForGrouping,
 					selectedValues[i],
@@ -641,4 +666,5 @@ func (tr *TransformerUniq) transformWithoutCounts(
 	} else { // end of record stream
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	return nil
 }
