@@ -335,10 +335,13 @@ Available format strings for `strptime`:
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
 | `%n` |  Zero or more whitespace characters (same as `%t`). |
+| `%N` |  Nanoseconds as exactly nine decimal digits. |
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
+| `%s` |  Integer seconds since the epoch, optionally negative. |
 | `%S` |  Second as a zero-padded decimal number. |
+| `%1S`, ..., `%9S` |  Second with exactly 1 through 9 fractional digits, respectively. |
 | `%t` |  Zero or more whitespace characters (same as `%n`). |
 | `%T` |  Equivalent to `%H:%M:%S`. |
 | `%u` |  Numeric weekday, Monday (1) through Sunday (7). |
@@ -352,6 +355,8 @@ Available format strings for `strptime`:
 | `%Z` |  Time zone name. UTC, EST, CST -- only if you're in that timezone. |
 
 Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
+
+With `%s`, the result is that number of seconds since the epoch, regardless of timezone. A fraction read with `%f` or `%N` is added to it, so `-1.5` with `%s.%f` is `-0.5`, matching how `strftime` writes `%s` and `%N`. Any other fields are parsed but not used.
 
 Examples:
 
@@ -610,7 +615,7 @@ mlr: TZ environment variable appears malformed: "Asia/Taipei"
 
 The database is normally present on Linux and macOS (at `/usr/share/zoneinfo`), but is often missing on:
 
-* Windows -- unless [Go itself is installed](https://go.dev/doc/install), since the Go toolchain ships a copy of the database (you don't need to _use_ Go; merely installing it suffices).
+* Windows, with Miller 6.25.0 and below -- unless [Go itself is installed](https://go.dev/doc/install), since the Go toolchain ships a copy of the database (you don't need to _use_ Go; merely installing it suffices). Later versions of `mlr.exe` have a copy built in.
 * Cygwin, unless a package providing a full timezone database is installed.
 * Minimal Linux environments such as Alpine-based or `scratch` Docker containers, where the database is an optional package.
 
@@ -618,7 +623,7 @@ Remedies, in decreasing order of thoroughness:
 
 * Install the timezone database: `apk add tzdata` on Alpine, `apt-get install tzdata` on
   Debian/Ubuntu, `zypper install timezone` on SLES and openSUSE, and so on; on Windows,
-  install Go as noted above.
+  use a version of Miller above 6.25.0, or install Go as noted above.
 * Point the `ZONEINFO` environment variable at a zoneinfo directory or zip file -- the Go `time`
   library checks it before the default system locations. For example, a Go installation provides
   one at `$GOROOT/lib/time/zoneinfo.zip`.

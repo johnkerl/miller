@@ -37,6 +37,7 @@ func OpenOutboundHalfPipe(commandString string) (*os.File, error) {
 
 	// /bin/sh -c "..." or cmd /c "..."
 	shellRunArray := platform.GetShellRunArray(commandString)
+	procAttr.Sys = platform.GetShellSysProcAttr(shellRunArray)
 
 	process, err := os.StartProcess(shellRunArray[0], shellRunArray, &procAttr)
 	if err != nil {
@@ -94,6 +95,7 @@ func OpenInboundHalfPipe(commandString string, stdinPath string) (*os.File, erro
 
 	// /bin/sh -c "..." or cmd /c "..."
 	shellRunArray := platform.GetShellRunArray(commandString)
+	procAttr.Sys = platform.GetShellSysProcAttr(shellRunArray)
 
 	process, err := os.StartProcess(shellRunArray[0], shellRunArray, &procAttr)
 	// The child has its own copy of the write end. Closing ours means that

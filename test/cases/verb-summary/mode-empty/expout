@@ -2,7 +2,7 @@
 {
   "field_name": "id",
   "null_count": 0,
-  "mode": "1"
+  "mode": 1
 },
 {
   "field_name": "note",

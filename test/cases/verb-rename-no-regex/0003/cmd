@@ -1,0 +1,1 @@
+mlr --opprint rename a,a,b,c test/input/s.dkvp

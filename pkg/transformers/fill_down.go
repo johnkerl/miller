@@ -16,6 +16,7 @@ var fillDownOptions = []OptionSpec{
 	{Flag: "--all", Type: "bool", Desc: "Operate on all fields in the input."},
 	{Flag: "-a", Aliases: []string{"--only-if-absent"}, Type: "bool", Desc: "If a given record has a missing value for a given field, fill that from the corresponding value from a previous record, if any. By default, a 'missing' field either is absent, or has the empty-string value. With -a, a field is 'missing' only if it is absent."},
 	{Flag: "-f", Arg: "{a,b,c}", Type: "csv-list", Desc: "Field names for fill-down."},
+	{Flag: "-g", Arg: "{a,b,c}", Type: "csv-list", Desc: "Fill independently within each group. Records missing any group-by field pass through unchanged."},
 }
 
 var FillDownSetup = TransformerSetup{
@@ -52,6 +53,7 @@ func transformerFillDownParseCLI(
 	argi++
 
 	var fillDownFieldNames []string = nil
+	var groupByFieldNames []string
 	doAll := false
 	onlyIfAbsent := false
 
@@ -73,6 +75,12 @@ func transformerFillDownParseCLI(
 
 		case "-f":
 			fillDownFieldNames, err = cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+
+		case "-g":
+			groupByFieldNames, err = cli.VerbGetStringArrayArg(verb, opt, args, &argi, argc)
 			if err != nil {
 				return nil, err
 			}
@@ -106,18 +114,19 @@ func transformerFillDownParseCLI(
 		return nil, err
 	}
 
+	transformer.groupByFieldNames = groupByFieldNames
 	return transformer, nil
 }
 
 type TransformerFillDown struct {
 	// input
 	fillDownFieldNames []string
+	groupByFieldNames  []string
+	doAll              bool
 	onlyIfAbsent       bool
 
 	// state
-	lastNonNullValues map[string]*mlrval.Mlrval
-
-	recordTransformerFunc RecordTransformerFunc
+	lastValuesByGroup map[string]map[string]*mlrval.Mlrval
 }
 
 func NewTransformerFillDown(
@@ -125,19 +134,12 @@ func NewTransformerFillDown(
 	doAll bool,
 	onlyIfAbsent bool,
 ) (*TransformerFillDown, error) {
-	tr := &TransformerFillDown{
+	return &TransformerFillDown{
 		fillDownFieldNames: fillDownFieldNames,
+		doAll:              doAll,
 		onlyIfAbsent:       onlyIfAbsent,
-		lastNonNullValues:  make(map[string]*mlrval.Mlrval),
-	}
-
-	if doAll {
-		tr.recordTransformerFunc = tr.transformAll
-	} else {
-		tr.recordTransformerFunc = tr.transformSpecified
-	}
-
-	return tr, nil
+		lastValuesByGroup:  make(map[string]map[string]*mlrval.Mlrval),
+	}, nil
 }
 
 func (tr *TransformerFillDown) Transform(
@@ -147,82 +149,42 @@ func (tr *TransformerFillDown) Transform(
 	outputDownstreamDoneChannel chan<- bool,
 ) error {
 	HandleDefaultDownstreamDone(inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-	return tr.recordTransformerFunc(inrecAndContext, outputRecordsAndContexts, inputDownstreamDoneChannel, outputDownstreamDoneChannel)
-}
 
-func (tr *TransformerFillDown) transformSpecified(
-	inrecAndContext *types.RecordAndContext,
-	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
-	inputDownstreamDoneChannel <-chan bool,
-	outputDownstreamDoneChannel chan<- bool,
-) error {
 	if !inrecAndContext.EndOfStream {
 		inrec := inrecAndContext.Record
-
-		for _, fillDownFieldName := range tr.fillDownFieldNames {
-			present := false
-			value := inrec.Get(fillDownFieldName)
-			if tr.onlyIfAbsent {
-				present = value != nil
-			} else {
-				present = value != nil && !value.IsVoid()
+		// Without -g, all records share the empty grouping key.
+		groupingKey, ok := inrec.GetSelectedValuesJoined(tr.groupByFieldNames)
+		if ok {
+			lastValues := tr.lastValuesByGroup[groupingKey]
+			if lastValues == nil {
+				lastValues = make(map[string]*mlrval.Mlrval)
+				tr.lastValuesByGroup[groupingKey] = lastValues
 			}
 
-			if present {
-				// Remember it for a subsequent record lacking this field
-				tr.lastNonNullValues[fillDownFieldName] = value.Copy()
+			if tr.doAll {
+				for pe := inrec.Head; pe != nil; pe = pe.Next {
+					tr.fillField(inrec, pe.Key, pe.Value, lastValues)
+				}
 			} else {
-				// Reuse previously seen value, if any
-				prev, ok := tr.lastNonNullValues[fillDownFieldName]
-				if ok {
-					inrec.PutCopy(fillDownFieldName, prev)
+				for _, name := range tr.fillDownFieldNames {
+					tr.fillField(inrec, name, inrec.Get(name), lastValues)
 				}
 			}
 		}
-
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-
-	} else {
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
 	}
+	*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
 	return nil
 }
 
-func (tr *TransformerFillDown) transformAll(
-	inrecAndContext *types.RecordAndContext,
-	outputRecordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
-	inputDownstreamDoneChannel <-chan bool,
-	outputDownstreamDoneChannel chan<- bool,
-) error {
-	if !inrecAndContext.EndOfStream {
-		inrec := inrecAndContext.Record
-
-		for pe := inrec.Head; pe != nil; pe = pe.Next {
-			fillDownFieldName := pe.Key
-			present := false
-			value := inrec.Get(fillDownFieldName)
-			if tr.onlyIfAbsent {
-				present = value != nil
-			} else {
-				present = value != nil && !value.IsVoid()
-			}
-
-			if present {
-				// Remember it for a subsequent record lacking this field
-				tr.lastNonNullValues[fillDownFieldName] = value.Copy()
-			} else {
-				// Reuse previously seen value, if any
-				prev, ok := tr.lastNonNullValues[fillDownFieldName]
-				if ok {
-					inrec.PutCopy(fillDownFieldName, prev)
-				}
-			}
-		}
-
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext)
-
-	} else {
-		*outputRecordsAndContexts = append(*outputRecordsAndContexts, inrecAndContext) // end-of-stream marker
+func (tr *TransformerFillDown) fillField(
+	inrec *mlrval.Mlrmap,
+	name string,
+	value *mlrval.Mlrval,
+	lastValues map[string]*mlrval.Mlrval,
+) {
+	if value != nil && (tr.onlyIfAbsent || !value.IsVoid()) {
+		lastValues[name] = value.Copy()
+	} else if prev := lastValues[name]; prev != nil {
+		inrec.PutCopy(name, prev)
 	}
-	return nil
 }

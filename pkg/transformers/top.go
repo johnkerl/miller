@@ -242,7 +242,7 @@ func (tr *TransformerTop) ingest(
 			topKeeper = iTopKeeper
 		}
 
-		if valueFieldValue.IsVoid() { // key present with empty value
+		if valueFieldValue.IsVoid() || valueFieldValue.IsNull() { // empty and JSON-null values are skipped
 			continue
 		}
 

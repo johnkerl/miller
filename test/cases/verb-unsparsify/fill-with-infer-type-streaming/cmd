@@ -1,0 +1,1 @@
+mlr --ojson unsparsify --fill-with 0 -f a,b then put '$c = $a + $b' ${CASEDIR}/input

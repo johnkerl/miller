@@ -1,0 +1,2 @@
+${CASEDIR}/split-red.dkvp.expect ${CASEDIR}/split-red.dkvp
+${CASEDIR}/split-ungrouped.dkvp.expect ${CASEDIR}/split-ungrouped.dkvp

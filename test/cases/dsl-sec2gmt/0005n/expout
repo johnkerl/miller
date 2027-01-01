@@ -1,0 +1,20 @@
+[
+{
+  "t": 1500000000123456789,
+  "note": "int",
+  "one_arg": "2017-07-14T02:40:00Z",
+  "two_args": "2017-07-14T02:40:00.123Z"
+},
+{
+  "t": "hello",
+  "note": "string",
+  "one_arg": "hello",
+  "two_args": "hello"
+},
+{
+  "t": "",
+  "note": "empty",
+  "one_arg": "",
+  "two_args": ""
+}
+]

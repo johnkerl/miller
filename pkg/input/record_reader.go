@@ -51,21 +51,46 @@ func hasNonEmptyField(fields []string) bool {
 func headerFieldNames(header []string, dedupe bool) []string {
 	fieldNames := make([]string, 0, len(header))
 	seen := make(map[string]bool, len(header))
+	isTaken := func(name string) bool { return seen[name] }
+	nextSuffixes := make(map[string]int)
 	for _, key := range header {
-		if seen[key] {
-			if !dedupe {
-				continue
-			}
-			for i := 2; ; i++ {
-				newKey := key + "_" + strconv.Itoa(i)
-				if !seen[newKey] {
-					key = newKey
-					break
-				}
-			}
+		if dedupe {
+			key = dedupeFieldName(key, isTaken, nextSuffixes)
+		} else if seen[key] {
+			continue
 		}
 		seen[key] = true
 		fieldNames = append(fieldNames, key)
 	}
 	return fieldNames
+}
+
+// headerKeys returns the record key for each column of a header line, and the
+// headerFieldNames for the context. With dedupe on, the keys are already
+// deduped, so the readers do not need to rename repeated names again for every
+// record. With dedupe off, they are the header fields as they are.
+func headerKeys(header []string, dedupe bool) (keys []string, fieldNames []string) {
+	fieldNames = headerFieldNames(header, dedupe)
+	if dedupe {
+		return fieldNames, fieldNames
+	}
+	return header, fieldNames
+}
+
+// dedupeFieldName returns name if it is not taken, else the first of name_2,
+// name_3, etc. which is not taken. The caller must then take the returned name.
+// nextSuffixes has the next suffix to try for each repeated name, so that many
+// fields with the same name do not each start again from 2. This needs names
+// to stay taken between calls.
+func dedupeFieldName(name string, isTaken func(string) bool, nextSuffixes map[string]int) string {
+	if !isTaken(name) {
+		return name
+	}
+	for i := max(nextSuffixes[name], 2); ; i++ {
+		newName := name + "_" + strconv.Itoa(i)
+		if !isTaken(newName) {
+			nextSuffixes[name] = i + 1
+			return newName
+		}
+	}
 }

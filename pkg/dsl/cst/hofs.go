@@ -575,11 +575,11 @@ func sortA(
 
 func sortANumerical(array []*mlrval.Mlrval, reverse bool) {
 	if !reverse {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return mlrval.LessThan(array[i], array[j])
 		})
 	} else {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return mlrval.GreaterThan(array[i], array[j])
 		})
 	}
@@ -587,11 +587,11 @@ func sortANumerical(array []*mlrval.Mlrval, reverse bool) {
 
 func sortALexical(array []*mlrval.Mlrval, reverse bool) {
 	if !reverse {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return array[i].String() < array[j].String()
 		})
 	} else {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return array[i].String() > array[j].String()
 		})
 	}
@@ -599,11 +599,11 @@ func sortALexical(array []*mlrval.Mlrval, reverse bool) {
 
 func sortACaseFold(array []*mlrval.Mlrval, reverse bool) {
 	if !reverse {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return strings.ToLower(array[i].String()) < strings.ToLower(array[j].String())
 		})
 	} else {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return strings.ToLower(array[i].String()) > strings.ToLower(array[j].String())
 		})
 	}
@@ -611,11 +611,11 @@ func sortACaseFold(array []*mlrval.Mlrval, reverse bool) {
 
 func sortANatural(array []*mlrval.Mlrval, reverse bool) {
 	if !reverse {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return natsort.Compare(array[i].String(), array[j].String())
 		})
 	} else {
-		sort.Slice(array, func(i, j int) bool {
+		sort.SliceStable(array, func(i, j int) bool {
 			return natsort.Compare(array[j].String(), array[i].String())
 		})
 	}
@@ -669,7 +669,7 @@ func sortM(
 func sortMNumerical(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue bool) {
 	if !byMapValue {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				na, erra := strconv.ParseFloat(array[i].Key, 64)
 				nb, errb := strconv.ParseFloat(array[j].Key, 64)
 				if erra == nil && errb == nil {
@@ -678,7 +678,7 @@ func sortMNumerical(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue
 				return array[i].Key < array[j].Key
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				na, erra := strconv.ParseFloat(array[i].Key, 64)
 				nb, errb := strconv.ParseFloat(array[j].Key, 64)
 				if erra == nil && errb == nil {
@@ -689,11 +689,11 @@ func sortMNumerical(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue
 		}
 	} else {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return mlrval.LessThan(array[i].Value, array[j].Value)
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return mlrval.LessThan(array[j].Value, array[i].Value)
 			})
 		}
@@ -704,21 +704,21 @@ func sortMLexical(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue b
 	if !byMapValue {
 		if !reverse {
 			// Or sort.Strings(keys) would work here as well.
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return array[i].Key < array[j].Key
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return array[i].Key > array[j].Key
 			})
 		}
 	} else {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return array[i].Value.String() < array[j].Value.String()
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return array[i].Value.String() > array[j].Value.String()
 			})
 		}
@@ -728,21 +728,21 @@ func sortMLexical(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue b
 func sortMCaseFold(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue bool) {
 	if !byMapValue {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return strings.ToLower(array[i].Key) < strings.ToLower(array[j].Key)
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return strings.ToLower(array[i].Key) > strings.ToLower(array[j].Key)
 			})
 		}
 	} else {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return strings.ToLower(array[i].Value.String()) < strings.ToLower(array[j].Value.String())
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return strings.ToLower(array[i].Value.String()) > strings.ToLower(array[j].Value.String())
 			})
 		}
@@ -752,24 +752,24 @@ func sortMCaseFold(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue 
 func sortMNatural(array []mlrval.MlrmapEntryForArray, reverse bool, byMapValue bool) {
 	if !byMapValue {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return natsort.Compare(strings.ToLower(array[i].Key), strings.ToLower(array[j].Key))
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return natsort.Compare(strings.ToLower(array[j].Key), strings.ToLower(array[i].Key))
 			})
 		}
 	} else {
 		if !reverse {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return natsort.Compare(
 					strings.ToLower(array[i].Value.String()),
 					strings.ToLower(array[j].Value.String()),
 				)
 			})
 		} else {
-			sort.Slice(array, func(i, j int) bool {
+			sort.SliceStable(array, func(i, j int) bool {
 				return natsort.Compare(
 					strings.ToLower(array[j].Value.String()),
 					strings.ToLower(array[i].Value.String()),
@@ -797,7 +797,7 @@ func sortAF(
 
 	outputArray := mlrval.CopyMlrvalArray(inputArray)
 
-	sort.Slice(outputArray, func(i, j int) bool {
+	sort.SliceStable(outputArray, func(i, j int) bool {
 		argsArray[0] = outputArray[i]
 		argsArray[1] = outputArray[j]
 		// Call the user's comparator function.
@@ -838,7 +838,7 @@ func sortMF(
 	udfCallsite := hofSpace.udfCallsite
 	argsArray := hofSpace.argsArray
 
-	sort.Slice(pairsArray, func(i, j int) bool {
+	sort.SliceStable(pairsArray, func(i, j int) bool {
 		argsArray[0] = mlrval.FromString(pairsArray[i].Key)
 		argsArray[1] = pairsArray[i].Value
 		argsArray[2] = mlrval.FromString(pairsArray[j].Key)

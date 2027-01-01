@@ -134,7 +134,7 @@ func NewTransformerTemplate(
 	return &TransformerTemplate{
 		fieldNameList: fieldNames,
 		fieldNameSet:  lib.StringListToSet(fieldNames),
-		fillWith:      mlrval.FromString(fillWith),
+		fillWith:      mlrval.FromInferredType(fillWith),
 	}, nil
 }
 

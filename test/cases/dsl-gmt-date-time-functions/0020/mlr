@@ -13,4 +13,5 @@ end {
   print strptime(strftime(259200, "%F %T %u"), "%F %T %u");
   print strptime(strftime(259200, "%F %T %w"), "%F %T %w");
   print strptime("1970-01-04 0", "%F %u");
+  print strptime(strftime(1709552468, "%s"), "%s");
 }

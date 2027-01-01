@@ -379,84 +379,83 @@ func (acc *Stats1DistinctCountAccumulator) Reset() {
 	acc.distincts = lib.NewOrderedMap[int64]()
 }
 
+// tValueAndCount is for the mode and antimode accumulators. The value is kept,
+// not just its string representation, so that numbers are emitted as numbers.
+type tValueAndCount struct {
+	value *mlrval.Mlrval
+	count int64
+}
+
 type Stats1ModeAccumulator struct {
 	// Needs to be an ordered map to guarantee Miller's semantics that
 	// first-found breaks ties.
-	countsByValue *lib.OrderedMap[int64]
+	countsByValue *lib.OrderedMap[*tValueAndCount]
 }
 
 func NewStats1ModeAccumulator() IStats1Accumulator {
 	return &Stats1ModeAccumulator{
-		countsByValue: lib.NewOrderedMap[int64](),
+		countsByValue: lib.NewOrderedMap[*tValueAndCount](),
 	}
 }
 func (acc *Stats1ModeAccumulator) Ingest(value *mlrval.Mlrval) {
 	key := value.String() // 1, 1.0, and 1.000 are distinct
-	iPrevious, ok := acc.countsByValue.GetWithCheck(key)
+	previous, ok := acc.countsByValue.GetWithCheck(key)
 	if !ok {
-		acc.countsByValue.Put(key, int64(1))
+		acc.countsByValue.Put(key, &tValueAndCount{value.Copy(), 1})
 	} else {
-		acc.countsByValue.Put(key, iPrevious+1)
+		previous.count++
 	}
 }
 func (acc *Stats1ModeAccumulator) Emit() *mlrval.Mlrval {
 	if acc.countsByValue.IsEmpty() {
 		return mlrval.VOID
 	}
-	maxValue := ""
-	var maxCount = int64(0)
-	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
-		value := pe.Key
-		count := pe.Value
-		if maxCount == 0 || count > maxCount {
-			maxValue = value
-			maxCount = count
+	most := acc.countsByValue.Head.Value
+	for pe := acc.countsByValue.Head.Next; pe != nil; pe = pe.Next {
+		if pe.Value.count > most.count {
+			most = pe.Value
 		}
 	}
-	return mlrval.FromString(maxValue)
+	return most.value.Copy()
 }
 func (acc *Stats1ModeAccumulator) Reset() {
-	acc.countsByValue = lib.NewOrderedMap[int64]()
+	acc.countsByValue = lib.NewOrderedMap[*tValueAndCount]()
 }
 
 type Stats1AntimodeAccumulator struct {
 	// Needs to be an ordered map to guarantee Miller's semantics that
 	// first-found breaks ties.
-	countsByValue *lib.OrderedMap[int64]
+	countsByValue *lib.OrderedMap[*tValueAndCount]
 }
 
 func NewStats1AntimodeAccumulator() IStats1Accumulator {
 	return &Stats1AntimodeAccumulator{
-		countsByValue: lib.NewOrderedMap[int64](),
+		countsByValue: lib.NewOrderedMap[*tValueAndCount](),
 	}
 }
 func (acc *Stats1AntimodeAccumulator) Ingest(value *mlrval.Mlrval) {
 	key := value.String() // 1, 1.0, and 1.000 are distinct
-	iPrevious, ok := acc.countsByValue.GetWithCheck(key)
+	previous, ok := acc.countsByValue.GetWithCheck(key)
 	if !ok {
-		acc.countsByValue.Put(key, int64(1))
+		acc.countsByValue.Put(key, &tValueAndCount{value.Copy(), 1})
 	} else {
-		acc.countsByValue.Put(key, iPrevious+1)
+		previous.count++
 	}
 }
 func (acc *Stats1AntimodeAccumulator) Emit() *mlrval.Mlrval {
 	if acc.countsByValue.IsEmpty() {
 		return mlrval.VOID
 	}
-	minValue := ""
-	var minCount = int64(0)
-	for pe := acc.countsByValue.Head; pe != nil; pe = pe.Next {
-		value := pe.Key
-		count := pe.Value
-		if minCount == 0 || count < minCount {
-			minValue = value
-			minCount = count
+	least := acc.countsByValue.Head.Value
+	for pe := acc.countsByValue.Head.Next; pe != nil; pe = pe.Next {
+		if pe.Value.count < least.count {
+			least = pe.Value
 		}
 	}
-	return mlrval.FromString(minValue)
+	return least.value.Copy()
 }
 func (acc *Stats1AntimodeAccumulator) Reset() {
-	acc.countsByValue = lib.NewOrderedMap[int64]()
+	acc.countsByValue = lib.NewOrderedMap[*tValueAndCount]()
 }
 
 type Stats1SumAccumulator struct {

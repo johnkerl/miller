@@ -117,7 +117,7 @@ x=,y=3,a=3
 x=,y=3,a=,b=1.0986122886681096
 </pre>
 
-with the exception that the `min` and `max` functions are special: if one argument is non-null, it wins:
+with the exception that the `min` and `max` functions are special: empty sorts after numbers, so `min` returns the number and `max` returns empty:
 
 <pre class="pre-highlight-in-pair">
 <b>echo 'x=,y=3' | mlr put '$a=min($x,$y);$b=max($x,$y)'</b>
@@ -192,6 +192,8 @@ x=2,y=3,a=2,b=3
 </pre>
 
 * Likewise, for assignment to maps, **absent-valued keys or values result in a skipped assignment**.
+
+* An absent value in an array, such as `$y` in `[$x, $y]` when there is no field `y`, is written as `null` in JSON output.
 
 The reasoning is as follows:
 
