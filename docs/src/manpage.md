@@ -1273,6 +1273,8 @@ This is simply a copy of what you should see on running `man mlr` at a command p
                            absent, or has the empty-string value. With -a, a field is
                            'missing' only if it is absent.
        -f {a,b,c}          Field names for fill-down.
+       -g {a,b,c}          Fill independently within each group. Records missing any
+                           group-by field pass through unchanged.
        -h|--help           Show this message.
 
    1mfill-empty0m
