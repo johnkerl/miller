@@ -1,0 +1,8 @@
+end {
+  print unformat("{}h", "5h6");
+  print unformat("{}h{}m{}s", "3h47m22sXYZ");
+  print unformatx("{}ms", "5ms junk");
+  print unformat("abc", "abcdef");
+  print unformat("{}h", "5h6h");
+  print unformat("abc", "abc");
+}
