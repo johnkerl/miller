@@ -82,6 +82,7 @@ func parseLeftAlign(referenceRow string, allowMultiWord bool) []int {
 				indexes = append(indexes, i)
 			}
 			inWord = true
+			firstSpace = false
 		} else {
 			if allowMultiWord {
 				if firstSpace {
