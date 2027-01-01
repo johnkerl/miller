@@ -4184,18 +4184,18 @@ var MiscFlagSection = FlagSection{
 				lineno := 0
 				for !eof {
 					line, err := lineReader.ReadString('\n')
-					if err == io.EOF {
+					if err != nil && err != io.EOF {
+						return err
+					}
+					// The final line comes back along with io.EOF if it has no trailing newline.
+					if err == io.EOF && line == "" {
 						break
 					}
 					lineno++
 
-					if err != nil {
-						return err
-					}
-
 					// This is how to do a chomp:
-					// TODO: handle \r\n with libified solution.
-					line = strings.TrimRight(line, "\n")
+					line = strings.TrimSuffix(line, "\n")
+					line = strings.TrimSuffix(line, "\r")
 
 					options.FileNames = append(options.FileNames, line)
 				}
