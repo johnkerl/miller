@@ -2560,8 +2560,8 @@ shape    color  count
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2572,8 +2572,8 @@ shape    color  someothername
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2584,8 +2584,8 @@ shape    color
 square   red
 triangle red
 circle   red
-square   blue
 square   yellow
+square   blue
 </pre>
 
 See also [least-frequent](reference-verbs.md#least-frequent).
@@ -2810,7 +2810,7 @@ Options:
 -h|--help  Show this message.
 Example: mlr rank -f x data/rank-example.csv
 Example: mlr rank -f x -g g data/rank-example.csv
-Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 </pre>
 
 For example, suppose you have the following CSV file:

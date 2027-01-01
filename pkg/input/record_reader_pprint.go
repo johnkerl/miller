@@ -653,6 +653,9 @@ func getRecordBatchImplicitPprintHeader(
 		// Skip the leading and trailing pipes
 		paddedFields := reader.fieldSplitter.Split(line)
 		npad := len(paddedFields)
+		if npad < 2 {
+			continue
+		}
 		fields := make([]string, npad-2)
 		for i := range paddedFields {
 			if i == 0 || i == npad-1 {

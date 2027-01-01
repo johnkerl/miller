@@ -1,0 +1,1 @@
+mlr --ojson put '$sec = dhms2sec($t)' test/input/dhms-spaces.dkvp

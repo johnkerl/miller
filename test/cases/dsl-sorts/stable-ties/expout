@@ -1,0 +1,9 @@
+array numerical:            0,0.00000000,0,0,0.00000000,0,1,1.00000000,1,1.00000000,1,1.00000000,1,1,1.00000000,1
+array numerical reversed:   1,1.00000000,1,1.00000000,1,1.00000000,1,1,1.00000000,1,0,0.00000000,0,0,0.00000000,0
+array case-folded:          a,A,a,A,a,A,b,B,b,B,b,B,c,C,c,C,c,C
+array case-folded reversed: c,C,c,C,c,C,b,B,b,B,b,B,a,A,a,A,a,A
+array function:             3,6,9,12,15,18,1,4,7,10,13,16,19,2,5,8,11,14,17,20
+map by value:               k3,k6,k9,k12,k15,k18,k1,k4,k7,k10,k13,k16,k19,k2,k5,k8,k11,k14,k17,k20
+map by value reversed:      k2,k5,k8,k11,k14,k17,k20,k1,k4,k7,k10,k13,k16,k19,k3,k6,k9,k12,k15,k18
+map function:               k2,k5,k8,k11,k14,k17,k20,k1,k4,k7,k10,k13,k16,k19,k3,k6,k9,k12,k15,k18
+sort_collection:            0,0.00000000,0,0,0.00000000,0,1,1.00000000,1,1.00000000,1,1.00000000,1,1,1.00000000,1

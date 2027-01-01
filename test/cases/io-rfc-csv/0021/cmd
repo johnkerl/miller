@@ -1,0 +1,1 @@
+mlr --csv --ifs '，' --ofs '§' cat ${CASEDIR}/input

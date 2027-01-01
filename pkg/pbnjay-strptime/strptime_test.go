@@ -476,8 +476,15 @@ func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
 		{"%S before whitespace directive", "1970-01-01 00:00:01.5\t+0000", "%Y-%m-%d %H:%M:%S%t%z", 1500000000},
 		{"%S at end, no fraction", "1970-01-01 00:00:01", "%Y-%m-%d %H:%M:%S", 1000000000},
 		{"%S.%f at end", "1970-01-01 00:00:01.5", "%Y-%m-%d %H:%M:%S.%f", 1500000000},
+		{"%1S before literal", "1970-01-01T00:00:01.5Z", "%FT%H:%M:%1SZ", 1500000000},
+		{"%3S before dot", "1970-01-01T00:00:01.250.", "%FT%H:%M:%3S.", 1250000000},
+		{"%3S before offset", "1970-01-01T01:00:01.007+0100", "%FT%H:%M:%3S%z", 1007000000},
+		{"%3S before year", "21.123201508281333", "%3S%Y%m%d%H%M", 1440768801123000000},
+		{"%3S before month", "197001.2500101", "%Y%3S%m%d", 1250000000},
+		{"%9S at end", "1970-01-01 00:00:01.123456789", "%F %H:%M:%9S", 1123456789},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, Check(tc.format))
 			got, err := Parse(tc.input, tc.format)
 			require.NoError(t, err)
 			assert.Equal(t, time.Unix(0, tc.wantNanos).UTC(), got.UTC())
@@ -492,6 +499,20 @@ func TestFractionalSecondsWithoutTrailingLiteral(t *testing.T) {
 		_, err := Parse(input, "%Y-%m-%d %H:%M:%S")
 		assert.Error(t, err, "input %q", input)
 	}
+}
+
+func TestFractionalSecondPrecision(t *testing.T) {
+	for _, input := range []string{"01", "01.12", "01.1234", "01.12x"} {
+		_, err := Parse(input, "%3S")
+		assert.Error(t, err, "input %q", input)
+	}
+	for _, format := range []string{"%0S", "%10S", "%3", "%3M"} {
+		assert.ErrorIs(t, Check(format), ErrFormatUnsupported)
+		_, err := Parse("01.123", format)
+		assert.ErrorIs(t, err, ErrFormatUnsupported)
+	}
+	_, err := Parse("%3S", "%%3S")
+	require.NoError(t, err)
 }
 
 func TestNumericWeekdays(t *testing.T) {
