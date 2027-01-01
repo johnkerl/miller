@@ -147,7 +147,7 @@ func (node *TeeStatementNode) teeToFileOrPipe(
 	state *runtime.State,
 ) error {
 	redirectorTarget := node.redirectorTargetEvaluable.Evaluate(state)
-	if !redirectorTarget.IsString() {
+	if !redirectorTarget.IsString() && !redirectorTarget.IsNumeric() {
 		return fmt.Errorf("output redirection yielded %s, not string", redirectorTarget.GetTypeName())
 	}
 	outputFileName := redirectorTarget.String()

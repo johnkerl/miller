@@ -2,7 +2,6 @@ package output
 
 import (
 	"bufio"
-	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
 	"github.com/johnkerl/miller/v6/pkg/colorizer"
@@ -48,7 +47,7 @@ func (writer *RecordWriterCSVLite) Write(
 	}
 
 	needToPrintHeader := false
-	joinedHeader := strings.Join(outrec.GetKeys(), ",")
+	joinedHeader := outrec.GetKeysJoined()
 	if writer.lastJoinedHeader == nil || *writer.lastJoinedHeader != joinedHeader {
 		if writer.lastJoinedHeader != nil {
 			if !writer.justWroteEmptyLine {

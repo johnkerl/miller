@@ -1,6 +1,7 @@
 package mlrval
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -47,6 +48,22 @@ func TestPutReference(t *testing.T) {
 }
 
 // TODO: TestPrependReference
+
+func TestRenameToSameKey(t *testing.T) {
+	for _, fieldCount := range []int{3, mlrmapHashThreshold} {
+		mlrmap := NewMlrmapAsRecord()
+		for i := 1; i <= fieldCount; i++ {
+			mlrmap.PutReference(strconv.Itoa(i), FromInt(int64(i)))
+		}
+		before := mlrmap.String()
+
+		assert.True(t, mlrmap.Rename("2", "2"))
+
+		assert.Equal(t, before, mlrmap.String())
+		assert.Equal(t, int64(fieldCount), mlrmap.FieldCount)
+		assert.True(t, mlrmap.Has("2"))
+	}
+}
 
 func TestGetKeysExcept(t *testing.T) {
 	mlrmap := NewMlrmap()
