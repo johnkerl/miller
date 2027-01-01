@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	csv "github.com/johnkerl/miller/v6/pkg/go-csv"
 
@@ -15,6 +16,7 @@ import (
 type RecordWriterCSV struct {
 	writerOptions     *cli.TWriterOptions
 	csvWriter         *csv.Writer
+	ofs               rune
 	needToPrintHeader bool
 	firstRecordKeys   []string
 	firstRecordNF     int64
@@ -28,7 +30,8 @@ type RecordWriterCSV struct {
 }
 
 func NewRecordWriterCSV(writerOptions *cli.TWriterOptions) (*RecordWriterCSV, error) {
-	if len(writerOptions.OFS) != 1 {
+	ofs, size := utf8.DecodeRuneInString(writerOptions.OFS)
+	if ofs == utf8.RuneError || size != len(writerOptions.OFS) {
 		return nil, fmt.Errorf("for CSV, OFS can only be a single character")
 	}
 	if writerOptions.ORS != "\n" && writerOptions.ORS != "\r\n" {
@@ -37,6 +40,7 @@ func NewRecordWriterCSV(writerOptions *cli.TWriterOptions) (*RecordWriterCSV, er
 	writer := &RecordWriterCSV{
 		writerOptions:     writerOptions,
 		csvWriter:         nil, // will be set on first Write() wherein we have the output stream
+		ofs:               ofs,
 		needToPrintHeader: !writerOptions.HeaderlessOutput,
 		firstRecordKeys:   nil,
 		firstRecordNF:     -1,
@@ -58,7 +62,7 @@ func (writer *RecordWriterCSV) Write(
 
 	if writer.csvWriter == nil {
 		writer.csvWriter = csv.NewWriter(bufferedOutputStream)
-		writer.csvWriter.Comma = rune(writer.writerOptions.OFS[0]) // xxx temp -- needs length-1 OFS
+		writer.csvWriter.Comma = writer.ofs
 		// Issues #1810 and #1722: honor `--ors '\r\n'` (or `--ors crlf`) for
 		// CSV output. The default remains "\n".
 		writer.csvWriter.UseCRLF = writer.writerOptions.ORS == "\r\n"
