@@ -40,6 +40,7 @@ THE SOFTWARE.
 //     %p  Locale’s equivalent of either AM or PM.
 //     %M  Minute as a zero-padded decimal number.
 //     %S  Second as a zero-padded decimal number.
+//     %1S through %9S  Second with exactly 1 through 9 fractional digits.
 //     %f  Microsecond as a decimal number, zero-padded on the left. Supports mixed
 //         modes: when format has ".%f", the literal "." and fractional digits are
 //         optional (e.g. "2022-04-03 17:38:20 UTC", "2022-04-03 17:38:20. UTC", or
@@ -111,6 +112,10 @@ func Check(format string) error {
 			return ErrFormatUnsupported
 		}
 		if format[i] == '%' {
+			continue
+		}
+		if fixedSecondsLayout(format[i:]) != "" {
+			i++ // Skip the S after the precision.
 			continue
 		}
 		c := int(format[i])
@@ -245,6 +250,22 @@ func strptime_tz(
 				goLibInput += " "
 				goLibTemplate += " "
 			}
+			partsIndex++
+			continue
+		}
+
+		if layout := fixedSecondsLayout(partBetweenPercentSigns); layout != "" {
+			remaining := strptimeInput[inputIdx:]
+			literal := partBetweenPercentSigns[2:]
+			if len(remaining) < len(layout) || !strings.HasPrefix(remaining[len(layout):], literal) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			// Separate the fraction from numeric layouts: in "%3S%Y", Go would
+			// otherwise interpret the year as part of the fractional precision.
+			goLibTemplate += layout + " "
+			goLibInput += remaining[:len(layout)] + " "
+			inputIdx += len(layout) + len(literal)
+			firstComponent = false
 			partsIndex++
 			continue
 		}
@@ -534,6 +555,14 @@ const strptimeWhitespace = " \t\n\v\f\r"
 
 func isWhitespaceDirective(code int) bool {
 	return code == 'n' || code == 't'
+}
+
+// Go's time layouts use zeros to require a fixed number of fractional digits.
+func fixedSecondsLayout(part string) string {
+	if len(part) < 2 || part[0] < '1' || part[0] > '9' || part[1] != 'S' {
+		return ""
+	}
+	return "05.000000000"[:3+int(part[0]-'0')]
 }
 
 // fullNameLen returns the length of the matching English weekday or month name, or -1.
