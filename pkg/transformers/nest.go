@@ -440,7 +440,7 @@ func (tr *TransformerNest) explodeValuesAcrossFields(
 			i := 1
 			for _, piece := range pieces {
 				key := fieldName + "_" + strconv.Itoa(i)
-				value := mlrval.FromString(piece)
+				value := mlrval.FromDeferredType(piece)
 				recordEntry = inrec.PutReferenceAfter(recordEntry, key, value)
 				i++
 			}
@@ -481,7 +481,7 @@ func (tr *TransformerNest) explodeValuesAcrossRecords(
 		pieces := strings.SplitSeq(svalue, tr.nestedFS)
 		for piece := range pieces {
 			outrec := inrec.Copy()
-			outrec.PutReference(fieldName, mlrval.FromString(piece))
+			outrec.PutReference(fieldName, mlrval.FromDeferredType(piece))
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewRecordAndContext(outrec, &inrecAndContext.Context))
 		}
 
@@ -544,14 +544,14 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 						inrec,
 						recordEntry,
 						pair[0],
-						mlrval.FromString(pair[1]),
+						mlrval.FromDeferredType(pair[1]),
 					)
 				} else { // there is not a pair
 					recordEntry = putReferenceAfterOrFirst(
 						inrec,
 						recordEntry,
 						fieldName,
-						mlrval.FromString(piece),
+						mlrval.FromDeferredType(piece),
 					)
 				}
 			}
@@ -600,9 +600,9 @@ func (tr *TransformerNest) explodePairsAcrossRecords(
 			// name, in which case replace its value.
 			pair := strings.SplitN(piece, tr.nestedPS, 2)
 			if len(pair) == 2 { // there is a pair
-				putReferenceAfterOrFirst(outrec, previousEntry, pair[0], mlrval.FromString(pair[1]))
+				putReferenceAfterOrFirst(outrec, previousEntry, pair[0], mlrval.FromDeferredType(pair[1]))
 			} else { // there is not a pair
-				putReferenceAfterOrFirst(outrec, previousEntry, fieldName, mlrval.FromString(piece))
+				putReferenceAfterOrFirst(outrec, previousEntry, fieldName, mlrval.FromDeferredType(piece))
 			}
 
 			*outputRecordsAndContexts = append(*outputRecordsAndContexts, types.NewRecordAndContext(outrec, &inrecAndContext.Context))
