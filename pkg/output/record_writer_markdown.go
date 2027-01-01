@@ -19,9 +19,8 @@ type RecordWriterMarkdown struct {
 	lastJoinedHeader     string
 
 	// Aligned-mode state (when MarkdownAlignedOutput is true)
-	batch             []*mlrval.Mlrmap
-	batchJoinedHeader *string
-	numBatchesOutput  int
+	batch            []*mlrval.Mlrmap
+	numBatchesOutput int
 }
 
 func NewRecordWriterMarkdown(writerOptions *cli.TWriterOptions) (*RecordWriterMarkdown, error) {
@@ -31,9 +30,8 @@ func NewRecordWriterMarkdown(writerOptions *cli.TWriterOptions) (*RecordWriterMa
 		numHeaderLinesOutput: 0,
 		lastJoinedHeader:     "",
 
-		batch:             []*mlrval.Mlrmap{},
-		batchJoinedHeader: nil,
-		numBatchesOutput:  0,
+		batch:            []*mlrval.Mlrmap{},
+		numBatchesOutput: 0,
 	}, nil
 }
 
@@ -130,17 +128,10 @@ func (writer *RecordWriterMarkdown) writeAligned(
 		return nil
 	}
 
-	joinedHeader := outrec.GetKeysJoined()
-	if writer.batchJoinedHeader == nil {
-		writer.batch = append(writer.batch, outrec)
-		writer.batchJoinedHeader = &joinedHeader
-	} else if *writer.batchJoinedHeader != joinedHeader {
+	if len(writer.batch) > 0 && !sameTableHeader(writer.batch[0], outrec) {
 		writer.flushBatch(bufferedOutputStream, outputIsStdout)
-		writer.batch = []*mlrval.Mlrmap{outrec}
-		writer.batchJoinedHeader = &joinedHeader
-	} else {
-		writer.batch = append(writer.batch, outrec)
 	}
+	writer.batch = append(writer.batch, outrec)
 	return nil
 }
 
@@ -241,7 +232,6 @@ func (writer *RecordWriterMarkdown) flushBatch(
 	}
 
 	writer.batch = nil
-	writer.batchJoinedHeader = nil
 	writer.numBatchesOutput++
 }
 

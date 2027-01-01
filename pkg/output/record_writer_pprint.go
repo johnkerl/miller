@@ -17,8 +17,7 @@ type RecordWriterPPRINT struct {
 	records []*mlrval.Mlrmap
 
 	// State:
-	lastJoinedHeader *string
-	batch            []*mlrval.Mlrmap
+	batch []*mlrval.Mlrmap
 }
 
 func NewRecordWriterPPRINT(writerOptions *cli.TWriterOptions) (*RecordWriterPPRINT, error) {
@@ -26,8 +25,7 @@ func NewRecordWriterPPRINT(writerOptions *cli.TWriterOptions) (*RecordWriterPPRI
 		writerOptions: writerOptions,
 		records:       []*mlrval.Mlrmap{},
 
-		lastJoinedHeader: nil,
-		batch:            []*mlrval.Mlrmap{},
+		batch: []*mlrval.Mlrmap{},
 	}, nil
 }
 
@@ -37,49 +35,20 @@ func (writer *RecordWriterPPRINT) Write(
 	bufferedOutputStream *bufio.Writer,
 	outputIsStdout bool,
 ) error {
-	// Group records by have-same-schema or not. Pretty-print each
-	// homoegeneous sublist, or "batch".
-	//
-	// No output until end of a homogeneous batch of records, since we need to
-	// find out max width down each column.
-
-	if outrec != nil { // Not end of record stream
-		if writer.lastJoinedHeader == nil {
-			// First output record:
-			// * New batch
-			// * No old batch to print
-			writer.batch = append(writer.batch, outrec)
-			temp := outrec.GetKeysJoined()
-			writer.lastJoinedHeader = &temp
-		} else {
-			// May or may not continue the same homogeneous batch
-			joinedHeader := outrec.GetKeysJoined()
-			if *writer.lastJoinedHeader != joinedHeader {
-				// Print and free old batch
-				nonEmpty := writer.writeHeterogenousList(
-					writer.batch,
-					writer.writerOptions.BarredPprintOutput,
-					bufferedOutputStream,
-					outputIsStdout,
-				)
-				if nonEmpty {
-					// Print a newline
-					bufferedOutputStream.WriteString(writer.writerOptions.ORS)
-				}
-				// Start a new batch
-				writer.batch = []*mlrval.Mlrmap{outrec}
-				writer.lastJoinedHeader = &joinedHeader
-			} else {
-				// Continue the batch
-				writer.batch = append(writer.batch, outrec)
-			}
+	if len(writer.batch) > 0 && (outrec == nil || !sameTableHeader(writer.batch[0], outrec)) {
+		nonEmpty := writer.writeHeterogenousList(
+			writer.batch,
+			writer.writerOptions.BarredPprintOutput,
+			bufferedOutputStream,
+			outputIsStdout,
+		)
+		if nonEmpty && outrec != nil {
+			bufferedOutputStream.WriteString(writer.writerOptions.ORS)
 		}
-
-	} else { // End of record stream
-		if len(writer.batch) > 0 {
-			writer.writeHeterogenousList(writer.batch, writer.writerOptions.BarredPprintOutput,
-				bufferedOutputStream, outputIsStdout)
-		}
+		writer.batch = nil
+	}
+	if outrec != nil {
+		writer.batch = append(writer.batch, outrec)
 	}
 
 	return nil
