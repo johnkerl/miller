@@ -26,7 +26,7 @@ type fixedWidthSplitter struct {
 func NewFixedWidthSplitter(spec, referenceRow string) (*fixedWidthSplitter, error) {
 	var indexes []int
 
-	if spec[:7] == "widths:" {
+	if strings.HasPrefix(spec, "widths:") {
 		var err error
 		indexes, err = parseWidths(spec[7:])
 		if err != nil {
@@ -82,6 +82,7 @@ func parseLeftAlign(referenceRow string, allowMultiWord bool) []int {
 				indexes = append(indexes, i)
 			}
 			inWord = true
+			firstSpace = false
 		} else {
 			if allowMultiWord {
 				if firstSpace {

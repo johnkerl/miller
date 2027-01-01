@@ -174,7 +174,7 @@ func openEncodedHandleForRead(
 	encoding TFileInputEncoding,
 	filename string,
 ) (io.ReadCloser, error) {
-	switch encoding {
+	switch FindInputEncoding(filename, encoding) {
 	case FileInputEncodingBzip2:
 		return NewBZip2ReadCloser(handle), nil
 	case FileInputEncodingGzip:
@@ -182,21 +182,6 @@ func openEncodedHandleForRead(
 	case FileInputEncodingZlib:
 		return zlib.NewReader(handle)
 	case FileInputEncodingZstd:
-		return NewZstdReadCloser(handle)
-	}
-
-	InternalCodingErrorIf(encoding != FileInputEncodingDefault)
-
-	if strings.HasSuffix(filename, ".bz2") {
-		return NewBZip2ReadCloser(handle), nil
-	}
-	if strings.HasSuffix(filename, ".gz") {
-		return gzip.NewReader(handle)
-	}
-	if strings.HasSuffix(filename, ".z") {
-		return zlib.NewReader(handle)
-	}
-	if strings.HasSuffix(filename, ".zst") {
 		return NewZstdReadCloser(handle)
 	}
 
@@ -310,14 +295,17 @@ func FindInputEncoding(
 	if strings.HasSuffix(filename, ".z") {
 		return FileInputEncodingZlib
 	}
+	if strings.HasSuffix(filename, ".zst") {
+		return FileInputEncodingZstd
+	}
 	return FileInputEncodingDefault
 }
 
 // WrapOutputHandle wraps a file-write handle with a decompressor.  The first
 // return value is the wrapped handle. The second is true if the returned
 // handle needs to be closed separately from the original.  The third is for
-// in-process compression we can't undo: namely, as of September 2021 the gzip
-// and zlib libraries support write-closers, but the bzip2 library does not.
+// in-process compression we can't undo: namely, the gzip, zlib, and zstd
+// libraries support write-closers, but the bzip2 library does not.
 func WrapOutputHandle(
 	fileWriteHandle io.WriteCloser,
 	inputFileEncoding TFileInputEncoding,
@@ -329,6 +317,14 @@ func WrapOutputHandle(
 		return gzip.NewWriter(fileWriteHandle), true, nil
 	case FileInputEncodingZlib:
 		return zlib.NewWriter(fileWriteHandle), true, nil
+	case FileInputEncodingZstd:
+		// By default the encoder writes nothing at all for empty output, which
+		// other zstd tools don't accept as a zstd file.
+		zstdHandle, err := zstd.NewWriter(fileWriteHandle, zstd.WithZeroFrames(true))
+		if err != nil {
+			return fileWriteHandle, false, err
+		}
+		return zstdHandle, true, nil
 	default:
 		return fileWriteHandle, false, nil
 	}

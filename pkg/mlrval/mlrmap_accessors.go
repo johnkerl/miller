@@ -708,6 +708,10 @@ func (mlrmap *Mlrmap) Rename(oldKey string, newKey string) bool {
 		// Rename field from 'a' to 'b' where there is no 'a': no-op
 		return false
 	}
+	if oldKey == newKey {
+		// Rename field from 'a' to 'a': keep it as it is
+		return true
+	}
 
 	existing := mlrmap.findEntry(newKey)
 	if existing == nil {
