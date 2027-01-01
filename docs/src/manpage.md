@@ -3199,7 +3199,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
         (class=collections #args=variadic) With 0 args, returns empty map. With &gt;= 1 arg, returns a map with key-value pairs from all arguments. Rightmost collisions win, e.g. 'mapsum({1:2,3:4},{1:5})' is '{1:5,3:4}'.
 
    1mmax0m
-        (class=math #args=variadic) Max of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
+        (class=math #args=variadic) Max of n numbers. With mixed types, numbers &lt; booleans &lt; empty &lt; strings, so empty wins against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
 
    1mmaxlen0m
         (class=stats #args=1) Returns the maximum string length of values in an array or map. Returns empty string AKA void for array/map of length less than two; returns error for non-array/non-map types.
@@ -3230,7 +3230,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
         (class=arithmetic #args=3) a ** b mod m (integers)
 
    1mmin0m
-        (class=math #args=variadic) Min of n numbers; null loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
+        (class=math #args=variadic) Min of n numbers. With mixed types, numbers &lt; booleans &lt; empty &lt; strings, so empty loses against numbers and booleans; absent loses. The min and max functions also recurse into arrays and maps, so they can be used to get min/max stats on array/map values.
 
    1mminlen0m
         (class=stats #args=1) Returns the minimum string length of values in an array or map. Returns empty string AKA void for array/map of length less than two; returns error for non-array/non-map types.
