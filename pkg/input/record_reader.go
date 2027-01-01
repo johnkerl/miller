@@ -43,6 +43,18 @@ func hasNonEmptyField(fields []string) bool {
 	return false
 }
 
+// blankInputLineHint returns a hint to be appended to CSV/TSV header/data
+// length mismatch errors when the offending input line is blank -- e.g. one
+// or more blank lines at the end of the file. Without this, the bare
+// mismatch error can be hard to act on, especially for large files. See
+// issue #1572.
+func blankInputLineHint(fields []string) string {
+	if hasNonEmptyField(fields) {
+		return ""
+	}
+	return "; this input line is blank -- use the skip-trivial-records verb to have blank input lines skipped"
+}
+
 // headerFieldNames returns the record keys which a header line produces: the
 // header fields themselves, with repeated names renamed to name_2, name_3, etc.
 // when dedupe is on, the same way as Mlrmap.PutReferenceMaybeDedupe does it.
