@@ -326,11 +326,10 @@ func (mv *Mlrval) marshalJSONError(outputIsStdout bool) (string, error) {
 	return colorizer.MaybeColorizeValue(mv.printrep, outputIsStdout), nil
 }
 
+// Arrays can have absent elements, e.g. [$x, $y] when there is no field y. Write them as null, like null-gaps.
 func (mv *Mlrval) marshalJSONAbsent(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_ABSENT)
-	return "", fmt.Errorf(
-		"internal coding error: absent-values should not have been assigned",
-	)
+	return colorizer.MaybeColorizeValue("null", outputIsStdout), nil
 }
 
 func (mv *Mlrval) marshalJSONNull(outputIsStdout bool) (string, error) {

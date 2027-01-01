@@ -193,6 +193,8 @@ x=2,y=3,a=2,b=3
 
 * Likewise, for assignment to maps, **absent-valued keys or values result in a skipped assignment**.
 
+* An absent value in an array, such as `$y` in `[$x, $y]` when there is no field `y`, is written as `null` in JSON output.
+
 The reasoning is as follows:
 
 * Absent stream-record values should not break accumulations, since Miller by design handles heterogeneous data: the running `@sum` in `mlr put '@sum += $x'` should not be invalidated for records which have no `x`.
