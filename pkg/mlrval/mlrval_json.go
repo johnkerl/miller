@@ -137,7 +137,16 @@ func MlrvalDecodeFromJSON(decoder *json.Decoder) (
 	if err != nil {
 		return nil, false, err
 	}
+	return MlrvalDecodeFromJSONToken(decoder, startToken)
+}
 
+// MlrvalDecodeFromJSONToken is like MlrvalDecodeFromJSON, but the caller has
+// already read the first token of the value from the decoder.
+func MlrvalDecodeFromJSONToken(decoder *json.Decoder, startToken json.Token) (
+	mlrval *Mlrval,
+	eof bool,
+	err error,
+) {
 	delimiter, isDelim := startToken.(json.Delim)
 	if !isDelim {
 		if startToken == nil {
@@ -317,11 +326,10 @@ func (mv *Mlrval) marshalJSONError(outputIsStdout bool) (string, error) {
 	return colorizer.MaybeColorizeValue(mv.printrep, outputIsStdout), nil
 }
 
+// Arrays can have absent elements, e.g. [$x, $y] when there is no field y. Write them as null, like null-gaps.
 func (mv *Mlrval) marshalJSONAbsent(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_ABSENT)
-	return "", fmt.Errorf(
-		"internal coding error: absent-values should not have been assigned",
-	)
+	return colorizer.MaybeColorizeValue("null", outputIsStdout), nil
 }
 
 func (mv *Mlrval) marshalJSONNull(outputIsStdout bool) (string, error) {

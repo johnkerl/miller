@@ -519,7 +519,7 @@ func BIF_sort_collection(collection *mlrval.Mlrval) *mlrval.Mlrval {
 		}
 	}
 
-	sort.Slice(array, func(i, j int) bool {
+	sort.SliceStable(array, func(i, j int) bool {
 		return mlrval.LessThan(array[i], array[j])
 	})
 

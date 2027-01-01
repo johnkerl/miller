@@ -97,31 +97,23 @@ func (reader *RecordReaderJSON) processHandle(
 		handle = NewJSONCommentEnabledReader(handle, reader.readerOptions, readerChannel)
 	}
 	decoder := json.NewDecoder(handle)
+	decoder.UseNumber()
 	recordsAndContexts := make([]*types.RecordAndContext, 0, recordsPerBatch)
 
-	eof := false
 	i := int64(0)
+readLoop:
 	for {
 		// See if downstream processors will be ignoring further data (e.g. mlr
 		// head).  If so, stop reading. This makes 'mlr head hugefile' exit
 		// quickly, as it should. Do this channel-check every so often to avoid
 		// scheduler overhead.
 		i++
-		if i%recordsPerBatch == 0 {
-			select {
-			case <-downstreamDoneChannel:
-				eof = true
-				break
-			default:
-				break
-			}
-			if eof {
-				break
-			}
+		if i%recordsPerBatch == 0 && reader.downstreamDone(downstreamDoneChannel) {
+			break
 		}
 
-		mlrval, eof, err := mlrval.MlrvalDecodeFromJSON(decoder)
-		if eof {
+		startToken, err := decoder.Token()
+		if err == io.EOF {
 			break
 		}
 		if err != nil {
@@ -129,82 +121,95 @@ func (reader *RecordReaderJSON) processHandle(
 			break
 		}
 
-		// Find out what we got.
-		// * Map is an input record: deliver it.
-		// * Array is OK if it's array of input record: deliver them.
-		// * Non-collection types are valid but unmillerable JSON.
-
-		if mlrval.IsMap() {
-			// TODO: make a helper method
-			record := mlrval.GetMap()
-			if record == nil {
-				err := fmt.Errorf("internal coding error detected in JSON record-reader")
-				reader.errorTracker.report(err, errorChannel)
-				return
-			}
-			context.UpdateForInputRecord()
-			recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
-
-			if int64(len(recordsAndContexts)) >= recordsPerBatch {
-				readerChannel <- recordsAndContexts
-				recordsAndContexts = make([]*types.RecordAndContext, 0, recordsPerBatch)
-			}
-
-		} else if mlrval.IsArray() {
-
+		// An outermost array is a list of records. Read them one at a time, so
+		// that records go downstream before the end of the array is read.
+		if startToken == json.Delim('[') {
 			reader.sawBrackets = true
+			for decoder.More() {
+				i++
+				if i%recordsPerBatch == 0 && reader.downstreamDone(downstreamDoneChannel) {
+					break readLoop
+				}
 
-			records := mlrval.GetArray()
-			if records == nil {
-				err := fmt.Errorf("internal coding error detected in JSON record-reader")
+				mlrval, eof, err := mlrval.MlrvalDecodeFromJSON(decoder)
+				if eof {
+					err = fmt.Errorf("JSON parser: unexpected premature EOF")
+				}
+				if err != nil {
+					reader.errorTracker.report(err, errorChannel)
+					break readLoop
+				}
+				if reader.processValue(mlrval, context, &recordsAndContexts, readerChannel, errorChannel) {
+					return
+				}
+			}
+			// The decoder returns an error if this is not the closing bracket.
+			if _, err := decoder.Token(); err != nil {
+				if err == io.EOF {
+					err = fmt.Errorf("JSON parser: unexpected premature EOF")
+				}
 				reader.errorTracker.report(err, errorChannel)
-				return
-			}
-
-			for _, mlrval := range records {
-				if !mlrval.IsMap() {
-					// TODO: more context
-					err := fmt.Errorf(
-						"valid but unmillerable JSON. Expected map (JSON object); got %s",
-						mlrval.GetTypeName(),
-					)
-					if reader.errorTracker.report(err, errorChannel) {
-						return
-					}
-					continue
-				}
-				record := mlrval.GetMap()
-				if record == nil {
-					err := fmt.Errorf("internal coding error detected in JSON record-reader")
-					if reader.errorTracker.report(err, errorChannel) {
-						return
-					}
-					continue
-				}
-				context.UpdateForInputRecord()
-				recordsAndContexts = append(recordsAndContexts, types.NewRecordAndContext(record, context))
-
-				if int64(len(recordsAndContexts)) >= recordsPerBatch {
-					readerChannel <- recordsAndContexts
-					recordsAndContexts = make([]*types.RecordAndContext, 0, recordsPerBatch)
-				}
-			}
-
-		} else {
-			err := fmt.Errorf(
-				"valid but unmillerable JSON. Expected map (JSON object); got %s",
-				mlrval.GetTypeName(),
-			)
-			if reader.errorTracker.report(err, errorChannel) {
-				return
+				break
 			}
 			continue
+		}
+
+		mlrval, _, err := mlrval.MlrvalDecodeFromJSONToken(decoder, startToken)
+		if err != nil {
+			reader.errorTracker.report(err, errorChannel)
+			break
+		}
+		if reader.processValue(mlrval, context, &recordsAndContexts, readerChannel, errorChannel) {
+			return
 		}
 	}
 
 	if len(recordsAndContexts) > 0 {
 		readerChannel <- recordsAndContexts
 	}
+}
+
+// downstreamDone reports whether downstream processors will ignore further
+// data, e.g. for mlr head.
+func (reader *RecordReaderJSON) downstreamDone(downstreamDoneChannel <-chan bool) bool {
+	select {
+	case <-downstreamDoneChannel:
+		return true
+	default:
+		return false
+	}
+}
+
+// processValue adds a map to the batch of records, and sends the batch when it
+// is full. Other types are valid but unmillerable JSON. It returns true if the
+// reader should stop.
+func (reader *RecordReaderJSON) processValue(
+	mlrval *mlrval.Mlrval,
+	context *types.Context,
+	recordsAndContexts *[]*types.RecordAndContext,
+	readerChannel chan<- []*types.RecordAndContext,
+	errorChannel chan error,
+) bool {
+	if !mlrval.IsMap() {
+		err := fmt.Errorf(
+			"valid but unmillerable JSON. Expected map (JSON object); got %s",
+			mlrval.GetTypeName(),
+		)
+		return reader.errorTracker.report(err, errorChannel)
+	}
+	record := mlrval.GetMap()
+	if record == nil {
+		err := fmt.Errorf("internal coding error detected in JSON record-reader")
+		return reader.errorTracker.report(err, errorChannel)
+	}
+	context.UpdateForInputRecord()
+	*recordsAndContexts = append(*recordsAndContexts, types.NewRecordAndContext(record, context))
+
+	if int64(len(*recordsAndContexts)) >= reader.recordsPerBatch {
+		readerChannel <- *recordsAndContexts
+		*recordsAndContexts = make([]*types.RecordAndContext, 0, reader.recordsPerBatch)
+	}
+	return false
 }
 
 // JSON comment-stripping

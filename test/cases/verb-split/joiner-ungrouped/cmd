@@ -1,0 +1,1 @@
+mlr split -g a -j - --prefix ${CASEDIR}/split ${CASEDIR}/input

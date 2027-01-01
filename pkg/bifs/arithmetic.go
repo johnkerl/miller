@@ -808,7 +808,7 @@ func BIF_mod_exp(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
 // MIN AND MAX
 
 // Sort rules (same for min, max, and comparator):
-// * NUMERICS < BOOL < STRINGS < ERROR < ABSENT
+// * NUMERICS < BOOL < VOID < STRINGS < ERROR < ABSENT
 // * error == error (singleton type)
 // * absent == absent (singleton type)
 // * string compares on strings
@@ -816,7 +816,6 @@ func BIF_mod_exp(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
 // * false < true
 // Exceptions for min & max:
 // * absent-null always loses
-// * empty-null always loses against numbers
 
 func min_f_ff(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 	a := input1.AcquireFloatValue()

@@ -39,7 +39,9 @@ func BIF_system(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 
 	shellRunArray := platform.GetShellRunArray(commandString)
 
-	outputBytes, err := exec.Command(shellRunArray[0], shellRunArray[1:]...).Output()
+	cmd := exec.Command(shellRunArray[0], shellRunArray[1:]...)
+	cmd.SysProcAttr = platform.GetShellSysProcAttr(shellRunArray)
+	outputBytes, err := cmd.Output()
 	if err != nil {
 		return mlrval.FromError(err)
 	}

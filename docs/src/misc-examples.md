@@ -220,9 +220,9 @@ Then, join on the key field(s), and use unsparsify to zero-fill counters absent 
 color  previous_count current_count count_delta
 red    3472           3467          -5
 orange 694            670           -24
-yellow 0              27            (error)
+yellow 0              27            27
 blue   6838           6944          106
-purple 12             0             (error)
+purple 12             0             -12
 </pre>
 
 See also the [record-heterogeneity page](record-heterogeneity.md).
