@@ -411,10 +411,11 @@ func (root *RootNode) RegisterOutputHandlerManager(
 	root.outputHandlerManagers = append(root.outputHandlerManagers, outputHandlerManager)
 }
 
-// HasEndBlocksOrRedirects tells whether the DSL expression has end blocks, or
-// redirected output such as 'tee > $a.".csv", $*'. If so, it needs to be run on
-// all records, even if verbs downstream (e.g. head) don't need any more of them.
-func (root *RootNode) HasEndBlocksOrRedirects() bool {
+// NeedsFullStreamRun tells whether the DSL expression needs to be run on all
+// records, even if verbs downstream (e.g. head) don't need any more of them.
+// That's the case if it has end blocks, or redirected output such as
+// 'tee > $a.".csv", $*'.
+func (root *RootNode) NeedsFullStreamRun() bool {
 	return len(root.endBlocks) > 0 || len(root.outputHandlerManagers) > 0
 }
 

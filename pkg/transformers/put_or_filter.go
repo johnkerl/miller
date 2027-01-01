@@ -524,7 +524,7 @@ func NewTransformerPut(
 		invertFilter:         invertFilter,
 		suppressOutputRecord: suppressOutputRecord,
 		executedBeginBlocks:  false,
-		needsAllRecords:      cstRootNode.HasEndBlocksOrRedirects(),
+		needsAllRecords:      cstRootNode.NeedsFullStreamRun(),
 	}, nil
 }
 
