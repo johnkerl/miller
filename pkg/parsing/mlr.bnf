@@ -101,6 +101,7 @@ non_sigil_name  ::= _leading_idchar { _idchar } ;
 
 _hex ::= '0'-'9' | 'A'-'F' | 'a'-'f' ;
 _octaldig ::= '0'-'7' ;
+_bindig ::= '0'-'1' ;
 _string_char ::= "\u0020"-"\u0021" | "\u0023"-"\u005B" | "\u005D"-"\uFFFF" ;
 # Octal \123, hex \x42, regex backref \0-\9
 # Regex escapes: \. \* \% \^ \$ \+ \( \) \& for regex patterns like "0\.5"
@@ -122,7 +123,11 @@ float_literal ::= _decdig { _decdig } _frac [ _exp ]
   | '.' _decdig { _decdig } [ _exp ]
   | _decdig { _decdig } _exp
 ;
-int_literal ::= _decdig { _decdig } | '0' 'x' _hexdig { _hexdig } | '0' 'o' _octaldig { _octaldig } ;
+int_literal ::= _decdig { _decdig }
+  | '0' 'x' _hexdig { _hexdig }
+  | '0' 'o' _octaldig { _octaldig }
+  | '0' 'b' _bindig { _bindig }
+;
 
 equals    ::= '=' ;
 semicolon ::= ';' ;

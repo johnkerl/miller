@@ -1,0 +1,1 @@
+mlr --ipprint --barred-input --implicit-csv-header --ojson cat ${CASEDIR}/input

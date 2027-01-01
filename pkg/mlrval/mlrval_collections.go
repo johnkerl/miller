@@ -485,95 +485,43 @@ type BsearchMlrvalArrayFunc func(
 	value *Mlrval,
 ) int64
 
+// BsearchMlrvalArrayForDescendingInsert returns the index at which to insert the value into the first size
+// elements of a descending array. The index is after any elements equal to the value, so that equal values stay
+// in insertion order.
 func BsearchMlrvalArrayForDescendingInsert(
 	array *[]*Mlrval,
 	size int64, // maybe less than len(array)
 	value *Mlrval,
 ) int64 {
 	lo := int64(0)
-	hi := size - 1
-	mid := (hi + lo) / 2
-	var newmid int64
-
-	if size == 0 {
-		return 0
-	}
-
-	if GreaterThan(value, (*array)[0]) {
-		return 0
-	}
-	if LessThan(value, (*array)[hi]) {
-		return size
-	}
-
+	hi := size
 	for lo < hi {
-		middleElement := (*array)[mid]
-		if Equals(value, middleElement) {
-			return mid
-		} else if GreaterThan(value, middleElement) {
+		mid := (hi + lo) / 2
+		if GreaterThan(value, (*array)[mid]) {
 			hi = mid
-			newmid = (hi + lo) / 2
 		} else {
-			lo = mid
-			newmid = (hi + lo) / 2
+			lo = mid + 1
 		}
-		if mid == newmid {
-			if GreaterThanOrEquals(value, (*array)[lo]) {
-				return lo
-			} else if GreaterThanOrEquals(value, (*array)[hi]) {
-				return hi
-			}
-			return hi + 1
-		}
-		mid = newmid
 	}
-
 	return lo
 }
 
+// BsearchMlrvalArrayForAscendingInsert is the same for an ascending array.
 func BsearchMlrvalArrayForAscendingInsert(
 	array *[]*Mlrval,
 	size int64, // maybe less than len(array)
 	value *Mlrval,
 ) int64 {
 	lo := int64(0)
-	hi := size - 1
-	mid := (hi + lo) / 2
-	var newmid int64
-
-	if size == 0 {
-		return 0
-	}
-
-	if LessThan(value, (*array)[0]) {
-		return 0
-	}
-	if GreaterThan(value, (*array)[hi]) {
-		return size
-	}
-
+	hi := size
 	for lo < hi {
-		middleElement := (*array)[mid]
-		if Equals(value, middleElement) {
-			return mid
-		} else if LessThan(value, middleElement) {
+		mid := (hi + lo) / 2
+		if LessThan(value, (*array)[mid]) {
 			hi = mid
-			newmid = (hi + lo) / 2
 		} else {
-			lo = mid
-			newmid = (hi + lo) / 2
+			lo = mid + 1
 		}
-		if mid == newmid {
-			if LessThanOrEquals(value, (*array)[lo]) {
-				return lo
-			} else if LessThanOrEquals(value, (*array)[hi]) {
-				return hi
-			}
-			return hi + 1
-		}
-		mid = newmid
 	}
-
 	return lo
 }
 

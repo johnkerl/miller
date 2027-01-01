@@ -1,0 +1,5 @@
+$dec = fmtnum($id, "%03d");
+$hex = fmtnum($id, "%04x");
+$bin = fmtnum($id, "%08b");
+$neg = fmtnum(-$id, "%04d");
+$plain = fmtnum($id, "%d");

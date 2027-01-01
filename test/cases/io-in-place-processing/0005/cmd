@@ -1,0 +1,1 @@
+mlr -I head -n 2 ${CASEDIR}/medium.temp.zst && ${MLR} --zstdin cat ${CASEDIR}/medium.temp.zst
