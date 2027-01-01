@@ -12,7 +12,7 @@ import (
 type RecordWriterCSVLite struct {
 	writerOptions *cli.TWriterOptions
 	// For reporting schema changes: we print a newline and the new header
-	lastJoinedHeader *string
+	lastHeader []string
 	// Only write one blank line for schema changes / blank input lines
 	justWroteEmptyLine bool
 }
@@ -20,7 +20,7 @@ type RecordWriterCSVLite struct {
 func NewRecordWriterCSVLite(writerOptions *cli.TWriterOptions) (*RecordWriterCSVLite, error) {
 	return &RecordWriterCSVLite{
 		writerOptions:      writerOptions,
-		lastJoinedHeader:   nil,
+		lastHeader:         nil,
 		justWroteEmptyLine: false,
 	}, nil
 }
@@ -40,23 +40,17 @@ func (writer *RecordWriterCSVLite) Write(
 		if !writer.justWroteEmptyLine {
 			bufferedOutputStream.WriteString(writer.writerOptions.ORS)
 		}
-		joinedHeader := ""
-		writer.lastJoinedHeader = &joinedHeader
+		writer.lastHeader = nil
 		writer.justWroteEmptyLine = true
 		return nil
 	}
 
-	needToPrintHeader := false
-	joinedHeader := outrec.GetKeysJoined()
-	if writer.lastJoinedHeader == nil || *writer.lastJoinedHeader != joinedHeader {
-		if writer.lastJoinedHeader != nil {
-			if !writer.justWroteEmptyLine {
-				bufferedOutputStream.WriteString(writer.writerOptions.ORS)
-			}
-			writer.justWroteEmptyLine = true
+	needToPrintHeader := !writer.sameHeader(outrec)
+	if needToPrintHeader {
+		if writer.lastHeader != nil {
+			bufferedOutputStream.WriteString(writer.writerOptions.ORS)
 		}
-		writer.lastJoinedHeader = &joinedHeader
-		needToPrintHeader = true
+		writer.lastHeader = outrec.GetKeys()
 	}
 
 	if needToPrintHeader && !writer.writerOptions.HeaderlessOutput {
@@ -82,4 +76,19 @@ func (writer *RecordWriterCSVLite) Write(
 	writer.justWroteEmptyLine = false
 
 	return nil
+}
+
+// Compare in record order without constructing a new key for every row.
+func (writer *RecordWriterCSVLite) sameHeader(record *mlrval.Mlrmap) bool {
+	if int64(len(writer.lastHeader)) != record.FieldCount {
+		return false
+	}
+	entry := record.Head
+	for _, name := range writer.lastHeader {
+		if name != entry.Key {
+			return false
+		}
+		entry = entry.Next
+	}
+	return true
 }
