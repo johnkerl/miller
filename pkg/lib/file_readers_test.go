@@ -1,6 +1,7 @@
 package lib
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -165,5 +166,62 @@ func TestOpenFileForReadPrepipeMissingFile(t *testing.T) {
 	_, err := OpenFileForRead(
 		filepath.Join(t.TempDir(), "nonesuch"), "cat", false, FileInputEncodingDefault,
 	)
+	assert.Error(t, err)
+}
+
+// nopWriteCloser is for writing compressed output to memory.
+type nopWriteCloser struct {
+	io.Writer
+}
+
+func (nopWriteCloser) Close() error {
+	return nil
+}
+
+// TestWrapOutputHandleRoundTrip checks that what 'mlr -I' writes for a
+// compressed file can be read back using the same encoding. The encoding is
+// found from the filename suffix, or from a flag such as --gzin.
+func TestWrapOutputHandleRoundTrip(t *testing.T) {
+	cases := []struct {
+		filename string
+		encoding TFileInputEncoding
+		magic    string
+	}{
+		{"x.csv", FileInputEncodingDefault, ""},
+		{"x.csv.gz", FileInputEncodingDefault, "\x1f\x8b"},
+		{"x.csv.z", FileInputEncodingDefault, "\x78"},
+		{"x.csv.zst", FileInputEncodingDefault, "\x28\xb5\x2f\xfd"},
+		{"x.csv", FileInputEncodingGzip, "\x1f\x8b"},
+		{"x.csv", FileInputEncodingZlib, "\x78"},
+		{"x.csv", FileInputEncodingZstd, "\x28\xb5\x2f\xfd"},
+	}
+	for _, c := range cases {
+		for _, contents := range []string{"", "a,b\n1,2\n", strings.Repeat("a,b\n1,2\n", 100000)} {
+			var buffer bytes.Buffer
+			encoding := FindInputEncoding(c.filename, c.encoding)
+			writer, isNew, err := WrapOutputHandle(nopWriteCloser{&buffer}, encoding)
+			if !assert.NoError(t, err, "%+v", c) {
+				continue
+			}
+			assert.Equal(t, c.magic != "", isNew, "%+v", c)
+			_, err = io.WriteString(writer, contents)
+			assert.NoError(t, err, "%+v", c)
+			assert.NoError(t, writer.Close(), "%+v", c)
+			assert.True(t, strings.HasPrefix(buffer.String(), c.magic), "%+v", c)
+
+			reader, err := openEncodedHandleForRead(io.NopCloser(&buffer), c.encoding, c.filename)
+			if !assert.NoError(t, err, "%+v", c) {
+				continue
+			}
+			output, err := io.ReadAll(reader)
+			assert.NoError(t, err, "%+v", c)
+			assert.True(t, contents == string(output), "%+v: %d bytes in, %d bytes out", c, len(contents), len(output))
+			_ = reader.Close()
+		}
+	}
+}
+
+func TestWrapOutputHandleBzip2(t *testing.T) {
+	_, _, err := WrapOutputHandle(nopWriteCloser{io.Discard}, FindInputEncoding("x.csv.bz2", FileInputEncodingDefault))
 	assert.Error(t, err)
 }

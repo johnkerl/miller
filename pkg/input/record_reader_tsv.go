@@ -203,8 +203,10 @@ func getRecordBatchExplicitTSVHeader(
 		fields := reader.fieldSplitter.Split(line)
 
 		if reader.headerStrings == nil {
-			reader.headerStrings = fields
-			context.HeaderFieldNames = headerFieldNames(reader.headerStrings, dedupeFieldNames)
+			for i := range fields {
+				fields[i] = lib.TSVDecodeField(fields[i])
+			}
+			reader.headerStrings, context.HeaderFieldNames = headerKeys(fields, dedupeFieldNames)
 			// Get data lines on subsequent loop iterations
 		} else {
 			// With a single column, a blank line is one empty value, as the TSV writer emits it.

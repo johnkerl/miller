@@ -1,5 +1,5 @@
 // YAML decode/encode for Mlrval and Mlrmap.
-// Converts between YAML native types (from gopkg.in/yaml.v3) and Miller's
+// Converts between YAML native types (from go.yaml.in/yaml/v4) and Miller's
 // record model. YAML maps become Mlrmap; keys are stringified (YAML allows
 // non-string keys). Used by the YAML record reader and writer.
 
@@ -10,7 +10,7 @@ import (
 	"io"
 	"sort"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // MlrvalDecodeFromYAML decodes one YAML document from the decoder into an
@@ -29,6 +29,7 @@ func MlrvalDecodeFromYAML(decoder *yaml.Decoder) (*Mlrval, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	yamlTimestampsToStrings(&node)
 	var doc interface{}
 	err = node.Decode(&doc)
 	if err != nil {
@@ -44,6 +45,18 @@ func MlrvalDecodeFromYAML(decoder *yaml.Decoder) (*Mlrval, bool, error) {
 	return mv, false, nil
 }
 
+// yamlTimestampsToStrings retags timestamps as strings, for map keys as well as
+// values. Miller has no date type, and decoding them to time.Time would lose the
+// original text.
+func yamlTimestampsToStrings(node *yaml.Node) {
+	if node.Kind == yaml.ScalarNode && node.ShortTag() == "!!timestamp" {
+		node.Tag = "!!str"
+	}
+	for _, child := range node.Content {
+		yamlTimestampsToStrings(child)
+	}
+}
+
 // mlrvalFromYAMLNative converts a YAML-decoded value (map[interface{}]interface{},
 // []interface{}, or scalar) into *Mlrval.
 func mlrvalFromYAMLNative(v interface{}) (*Mlrval, error) {
@@ -52,7 +65,7 @@ func mlrvalFromYAMLNative(v interface{}) (*Mlrval, error) {
 	}
 	switch val := v.(type) {
 	case map[interface{}]interface{}:
-		return mlrvalFromYAMLMap(val)
+		return mlrvalFromYAMLMap(val, nil)
 	case map[string]interface{}:
 		return mlrvalFromYAMLStringMap(val)
 	case []interface{}:
@@ -93,11 +106,7 @@ func mlrvalFromYAMLNativeOrdered(v interface{}, node *yaml.Node) (*Mlrval, error
 		}
 	case map[interface{}]interface{}:
 		if node.Kind == yaml.MappingNode {
-			lookup := make(map[string]interface{}, len(val))
-			for k, kv := range val {
-				lookup[yamlKeyString(k)] = kv
-			}
-			return mlrvalFromYAMLMapOrdered(lookup, node)
+			return mlrvalFromYAMLMap(val, node)
 		}
 	case []interface{}:
 		if node.Kind == yaml.SequenceNode && len(node.Content) == len(val) {
@@ -159,7 +168,7 @@ type yamlKeyValueNodes struct {
 
 // yamlMappingPairs returns the keys of a mapping node in document order, with
 // the node holding each key's value. Merge keys ("<<") are expanded in place;
-// as in yaml.v3, explicit keys take precedence over merged ones, and earlier
+// as in the YAML library, explicit keys take precedence over merged ones, and earlier
 // merged mappings take precedence over later ones.
 func yamlMappingPairs(node *yaml.Node) []yamlKeyValueNodes {
 	explicit := make(map[string]*yaml.Node)
@@ -235,28 +244,19 @@ func resolveYAMLNode(node *yaml.Node) *yaml.Node {
 	return nil
 }
 
-func mlrvalFromYAMLMap(m map[interface{}]interface{}) (*Mlrval, error) {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, yamlKeyString(k))
-	}
-	sort.Strings(keys)
-	out := FromEmptyMap()
-	for _, keyStr := range keys {
-		var v interface{}
-		for k, val := range m {
-			if yamlKeyString(k) == keyStr {
-				v = val
-				break
-			}
+func mlrvalFromYAMLMap(m map[interface{}]interface{}, node *yaml.Node) (*Mlrval, error) {
+	lookup := make(map[string]interface{}, len(m))
+	for k, v := range m {
+		key := yamlKeyString(k)
+		if _, exists := lookup[key]; exists {
+			return nil, fmt.Errorf("distinct YAML mapping keys convert to the same Miller field name %q", key)
 		}
-		valMv, err := mlrvalFromYAMLNative(v)
-		if err != nil {
-			return nil, err
-		}
-		out.MapPut(FromString(keyStr), valMv)
+		lookup[key] = v
 	}
-	return out, nil
+	if node != nil {
+		return mlrvalFromYAMLMapOrdered(lookup, node)
+	}
+	return mlrvalFromYAMLStringMap(lookup)
 }
 
 func mlrvalFromYAMLStringMap(m map[string]interface{}) (*Mlrval, error) {
@@ -327,7 +327,7 @@ func MlrmapToYAMLNative(mlrmap *Mlrmap) (*yaml.Node, error) {
 	return node, nil
 }
 
-// encodeScalarNode creates a yaml.Node by delegating to yaml.v3's Encode,
+// encodeScalarNode creates a yaml.Node by delegating to the YAML library's Encode,
 // which handles edge cases like NaN/Inf floats and non-UTF-8 strings.
 func encodeScalarNode(v interface{}) (*yaml.Node, error) {
 	node := &yaml.Node{}

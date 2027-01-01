@@ -237,6 +237,8 @@ Options:
                     absent, or has the empty-string value. With -a, a field is
                     'missing' only if it is absent.
 -f {a,b,c}          Field names for fill-down.
+-g {a,b,c}          Fill independently within each group. Records missing any
+                    group-by field pass through unchanged.
 -h|--help           Show this message.
 
 ================================================================
@@ -598,6 +600,9 @@ Options:
                                      main input options; see mlr --help for
                                      details.
 -h|--help                            Show this message.
+If a non-join field has the same name but different values in paired left and right
+records, the right value is kept and a warning is printed to stderr. Use --lp and/or
+--rp to keep both.
 File-format options default to those for the right file names on the Miller
 argument list, but may be overridden for the left file as follows. Please see
 the main "mlr --help" for more information on syntax for these arguments:
@@ -906,7 +911,7 @@ Options:
 -h|--help  Show this message.
 Example: mlr rank -f x data/rank-example.csv
 Example: mlr rank -f x -g g data/rank-example.csv
-Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 
 ================================================================
 regularize
@@ -1235,6 +1240,8 @@ split
 Usage: mlr split [options] {filename}
 Options:
 -n {n}       Cap output file sizes at N records.
+-b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+             KB, MB, GB, KiB, MiB, or GiB.
 -m {m}       Produce M files, round-robining records among them.
 -g {a,b,c}   Write separate files with records having distinct values for the
              specified field names.
@@ -1247,7 +1254,10 @@ Options:
 -e           Do NOT URL-escape names of output files.
 -j {J}       String used to join filename parts. Default "_".
 -h|--help    Show this message.
-Exactly one of -m, -n, or -g must be supplied.
+Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -1256,6 +1266,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
+	"unicode/utf8"
 
 	csv "github.com/johnkerl/miller/v6/pkg/go-csv"
 
@@ -18,14 +18,16 @@ import (
 type RecordReaderCSV struct {
 	readerOptions       *cli.TReaderOptions
 	recordsPerBatch     int64 // distinct from readerOptions.RecordsPerBatch for join/repl
-	ifs0                byte  // Go's CSV library only lets its 'Comma' be a single character
-	csvLazyQuotes       bool  // Maps directly to Go's CSV library's LazyQuotes
-	csvTrimLeadingSpace bool  // Maps directly to Go's CSV library's TrimLeadingSpace
+	ifs                 rune
+	comment             rune
+	csvLazyQuotes       bool // Maps directly to Go's CSV library's LazyQuotes
+	csvTrimLeadingSpace bool // Maps directly to Go's CSV library's TrimLeadingSpace
 
 	filename             string
 	rowNumber            int64
 	needHeader           bool
-	header               []string
+	header               []string // record keys, deduped if so configured
+	rawHeader            []string // header line as read; nil if implicit
 	duplicateHeaderNames map[string]bool
 	// headerIsUnique lets records skip the per-field duplicate-key lookup.
 	// The first record with a full set of fields sets it, so that a file with
@@ -42,17 +44,21 @@ func NewRecordReaderCSV(
 	if readerOptions.IRS != "\n" && readerOptions.IRS != "\r\n" {
 		return nil, fmt.Errorf("for CSV, IRS cannot be altered; LF vs CR/LF is autodetected")
 	}
-	if len(readerOptions.IFS) != 1 {
+	ifs, size := utf8.DecodeRuneInString(readerOptions.IFS)
+	if ifs == utf8.RuneError || size != len(readerOptions.IFS) {
 		return nil, fmt.Errorf("for CSV, IFS can only be a single character")
 	}
+	var comment rune
 	if readerOptions.CommentHandling != cli.CommentsAreData {
-		if len(readerOptions.CommentString) != 1 {
+		comment, size = utf8.DecodeRuneInString(readerOptions.CommentString)
+		if comment == utf8.RuneError || size != len(readerOptions.CommentString) {
 			return nil, fmt.Errorf("for CSV, the comment prefix must be a single character")
 		}
 	}
 	return &RecordReaderCSV{
 		readerOptions:       readerOptions,
-		ifs0:                readerOptions.IFS[0],
+		ifs:                 ifs,
+		comment:             comment,
 		recordsPerBatch:     recordsPerBatch,
 		csvLazyQuotes:       readerOptions.CSVLazyQuotes,
 		csvTrimLeadingSpace: readerOptions.CSVTrimLeadingSpace,
@@ -112,8 +118,9 @@ type csvScanError struct {
 }
 
 type csvRecordBatch struct {
-	records [][]string
-	errs    []csvScanError
+	records        [][]string
+	commentIndices []int // which of the records are comment lines, in ascending order
+	errs           []csvScanError
 }
 
 // processHandle returns whether the scanner received a downstream-done signal.
@@ -138,19 +145,14 @@ func (reader *RecordReaderCSV) processHandle(
 	reader.rowNumber = 0
 	reader.needHeader = !reader.readerOptions.UseImplicitHeader
 	reader.header = nil
+	reader.rawHeader = nil
 	reader.duplicateHeaderNames = nil
 
 	csvReader := csv.NewReader(NewBOMStrippingReader(handle))
-	csvReader.Comma = rune(reader.ifs0)
+	csvReader.Comma = reader.ifs
+	csvReader.Comment = reader.comment
 	csvReader.LazyQuotes = reader.csvLazyQuotes
 	csvReader.TrimLeadingSpace = reader.csvTrimLeadingSpace
-
-	if reader.readerOptions.CommentHandling != cli.CommentsAreData {
-		if len(reader.readerOptions.CommentString) == 1 {
-			// Use our modified fork of the go-csv package
-			csvReader.Comment = rune(reader.readerOptions.CommentString[0])
-		}
-	}
 
 	csvRecordsChannel := make(chan csvRecordBatch, readAheadBatches)
 	scannerStop := make(chan struct{})
@@ -206,9 +208,10 @@ func channelizedCSVRecordScanner(
 		if lib.IsEOF(err) {
 			break
 		}
-		if err != nil && csvRecord == nil {
+		if err != nil && !errors.Is(err, csv.ErrFieldCount) {
 			// See https://golang.org/pkg/encoding/csv.
-			// We handle field-count ourselves.
+			// We handle field-count ourselves. With any other error, the
+			// record is nil or lacks the fields from the error onward.
 			var parseErr *csv.ParseError
 			isParseErr := errors.As(err, &parseErr)
 			batch.errs = append(batch.errs, csvScanError{
@@ -219,7 +222,24 @@ func channelizedCSVRecordScanner(
 			if !multiErrorMode || !isParseErr {
 				break
 			}
+		} else if err != nil {
+			// The reader can hand back a record along with an error. For a read
+			// error such as EISDIR on a directory, every later read returns that
+			// same error along with the same record, so stop on it.
+			var parseErr *csv.ParseError
+			if !errors.As(err, &parseErr) {
+				batch.errs = append(batch.errs, csvScanError{
+					recordIndex: len(batch.records),
+					err:         err,
+					fatal:       true,
+				})
+				break
+			}
+			batch.records = append(batch.records, csvRecord)
 		} else {
+			if csvReader.LastIsComment() {
+				batch.commentIndices = append(batch.commentIndices, len(batch.records))
+			}
 			batch.records = append(batch.records, csvRecord)
 		}
 
@@ -310,29 +330,35 @@ func (reader *RecordReaderCSV) getRecordBatch(
 		return false
 	}
 
+	commentIndices := batch.commentIndices
 	for recIdx, csvRecord := range batch.records {
 		if reportScanErrorsUpTo(recIdx) {
 			return recordsAndContexts, true
 		}
 
+		isComment := len(commentIndices) > 0 && commentIndices[0] == recIdx
+		if isComment {
+			commentIndices = commentIndices[1:]
+		}
+
 		if reader.needHeader {
-			isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
+			isData := reader.maybeConsumeComment(csvRecord, isComment, context, &recordsAndContexts)
 			if !isData {
 				continue
 			}
 
-			reader.header = csvRecord
+			reader.rawHeader = csvRecord
 			if dedupeFieldNames {
-				reader.duplicateHeaderNames = getDuplicateFieldNames(reader.header)
+				reader.duplicateHeaderNames = getDuplicateFieldNames(csvRecord)
 			}
 			reader.headerChecked = false
-			context.HeaderFieldNames = headerFieldNames(reader.header, dedupeFieldNames)
+			reader.header, context.HeaderFieldNames = headerKeys(csvRecord, dedupeFieldNames)
 			reader.rowNumber++
 			reader.needHeader = false
 			continue
 		}
 
-		isData := reader.maybeConsumeComment(csvRecord, context, &recordsAndContexts)
+		isData := reader.maybeConsumeComment(csvRecord, isComment, context, &recordsAndContexts)
 		if !isData {
 			continue
 		}
@@ -403,17 +429,15 @@ func (reader *RecordReaderCSV) getRecordBatch(
 			}
 			// Keep unique missing fields absent, as before. Missing duplicate
 			// header fields need an explicit VOID value so the deduped column
-			// remains part of the row schema.
+			// remains part of the row schema. The names come from the raw
+			// header since an absent unique field does not take its name: with
+			// header a,b_2,b,b the data line 1 gives a=1,b=,b_2=.
 			if nh > nd && len(reader.duplicateHeaderNames) > 0 {
-				for i := nd; i < nh; i++ {
-					key := reader.header[i]
-					if !reader.duplicateHeaderNames[key] {
-						continue
-					}
-					if _, err := record.PutReferenceMaybeDedupe(key, mlrval.VOID.Copy(), true); err != nil {
-						if reader.errorTracker.report(err, errorChannel) {
-							return recordsAndContexts, true
-						}
+				nextSuffixes := make(map[string]int)
+				for _, name := range reader.rawHeader[nd:] {
+					if reader.duplicateHeaderNames[name] {
+						key := dedupeFieldName(name, record.Has, nextSuffixes)
+						record.PutReference(key, mlrval.VOID.Copy())
 					}
 				}
 			}
@@ -467,26 +491,14 @@ func allUnique(keys []string) bool {
 // data, false otherwise.
 func (reader *RecordReaderCSV) maybeConsumeComment(
 	csvRecord []string,
+	isComment bool,
 	context *types.Context,
 	recordsAndContexts *[]*types.RecordAndContext, // list of *types.RecordAndContext
 ) bool {
-	if reader.readerOptions.CommentHandling == cli.CommentsAreData {
-		// Nothing is to be construed as a comment
+	if !isComment {
 		return true
 	}
 
-	if len(csvRecord) < 1 {
-		// Not a comment
-		return true
-	}
-	leader := csvRecord[0]
-
-	if !strings.HasPrefix(leader, reader.readerOptions.CommentString) {
-		// Not a comment
-		return true
-	}
-
-	// Is a comment
 	if reader.readerOptions.CommentHandling == cli.PassComments {
 		// What we want to do here is simple enough: write the record back into
 		// a buffer -- basically string-join on IFS but with csvWriter's

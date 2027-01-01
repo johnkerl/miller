@@ -1,0 +1,4 @@
+$one_arg = nsec2gmt($t);
+$two_args = nsec2gmt($t, 3);
+# Absent in, absent out: this assignment is skipped.
+$absent = nsec2gmt($nosuch);

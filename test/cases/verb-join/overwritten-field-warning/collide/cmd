@@ -1,0 +1,1 @@
+mlr --icsv --ojson join -j id -f ${CASEDIR}/../left.csv ${CASEDIR}/../right.csv

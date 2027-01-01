@@ -1108,6 +1108,8 @@ Options:
                     absent, or has the empty-string value. With -a, a field is
                     'missing' only if it is absent.
 -f {a,b,c}          Field names for fill-down.
+-g {a,b,c}          Fill independently within each group. Records missing any
+                    group-by field pass through unchanged.
 -h|--help           Show this message.
 </pre>
 
@@ -1140,6 +1142,34 @@ a,b,c
 4,5,6
 7,,9
 </pre>
+
+Use `-g` to keep the last value for each group, even when records are interleaved.
+For example, the first reading for B stays empty, and the last reading for A comes from A.
+
+<pre class="pre-highlight-in-pair">
+<b>printf 'site,v\nA,1\nB,\nB,2\nA,\n' | mlr --csv fill-down -g site -f v</b>
+</pre>
+<pre class="pre-non-highlight-in-pair">
+site,v
+A,1
+B,
+B,2
+A,1
+</pre>
+
+To fill upward from the next reading at the same site on the same day, reverse the
+records before and after filling. Unlike `fill-down`, `tac` buffers the entire input.
+
+```sh
+mlr --csv tac then fill-down -g site,day -f v then tac readings.csv
+```
+
+To fill in both directions, fill downward first. The reverse pass then fills
+only leading gaps in each group with its first available reading.
+
+```sh
+mlr --csv fill-down -g site,day -f v then tac then fill-down -g site,day -f v then tac readings.csv
+```
 
 ## fill-empty
 
@@ -1989,6 +2019,9 @@ Options:
                                      main input options; see mlr --help for
                                      details.
 -h|--help                            Show this message.
+If a non-join field has the same name but different values in paired left and right
+records, the right value is kept and a warning is printed to stderr. Use --lp and/or
+--rp to keep both.
 File-format options default to those for the right file names on the Miller
 argument list, but may be overridden for the left file as follows. Please see
 the main "mlr --help" for more information on syntax for these arguments:
@@ -2560,8 +2593,8 @@ shape    color  count
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2572,8 +2605,8 @@ shape    color  someothername
 square   red    1874
 triangle red    1560
 circle   red    1207
-square   blue   589
 square   yellow 589
+square   blue   589
 </pre>
 
 <pre class="pre-highlight-in-pair">
@@ -2584,8 +2617,8 @@ shape    color
 square   red
 triangle red
 circle   red
-square   blue
 square   yellow
+square   blue
 </pre>
 
 See also [least-frequent](reference-verbs.md#least-frequent).
@@ -2810,7 +2843,7 @@ Options:
 -h|--help  Show this message.
 Example: mlr rank -f x data/rank-example.csv
 Example: mlr rank -f x -g g data/rank-example.csv
-Example: mlr sort -f x then rank -f x --sorted data/rank-example.csv
+Example: mlr sort -nf x then rank -f x --sorted data/rank-example.csv
 </pre>
 
 For example, suppose you have the following CSV file:
@@ -3729,6 +3762,8 @@ Example: if input is a=1,b=,c=3 then output is a=1,c=3.
 Usage: mlr split [options] {filename}
 Options:
 -n {n}       Cap output file sizes at N records.
+-b {size}    Cap output file sizes in bytes, including headers. Optional suffix:
+             KB, MB, GB, KiB, MiB, or GiB.
 -m {m}       Produce M files, round-robining records among them.
 -g {a,b,c}   Write separate files with records having distinct values for the
              specified field names.
@@ -3741,7 +3776,10 @@ Options:
 -e           Do NOT URL-escape names of output files.
 -j {J}       String used to join filename parts. Default "_".
 -h|--help    Show this message.
-Exactly one of -m, -n, or -g must be supplied.
+Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -3750,6 +3788,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10
@@ -3772,6 +3813,14 @@ then there will be split_yellow_triangle.csv, split_yellow_square.csv, etc.
 
 See also the "tee" DSL function which lets you do more ad-hoc customization.
 </pre>
+
+Use `-b` instead of `-n` when records vary in length and each file has a size limit.
+For example, `mlr --csv split -b 100MB input.csv` writes files of at most 100,000,000 bytes
+each. Use `100MiB` for 104,857,600 bytes, or specify an exact byte count without a suffix.
+
+The limit applies to the **output** after formatting, including quoting, line endings, and
+each file's header. Records stay in order and are never split between files. If one record
+cannot fit in a new file, Miller stops with an error and leaves the earlier files in place.
 
 ## ssub
 

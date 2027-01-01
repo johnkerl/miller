@@ -269,7 +269,7 @@ so without `--lazy-quotes` we get an error:
 <b>mlr --icsv --ojson cat data/lazy-quotes.csv</b>
 </pre>
 <pre class="pre-non-highlight-in-pair">
-mlr: CSV header/data length mismatch 4 != 1 at filename data/lazy-quotes.csv row 2
+mlr: record on line 2; parse error on line 3, column 16: extraneous or missing " in quoted-field
 </pre>
 
 With `--lazy-quotes`, the quoted field silently absorbs the rest of the file -- including
@@ -673,6 +673,9 @@ is supported for input as well. Use `--imd` for markdown input, `--omd` for mark
 
 A literal `|` in a field name or value is escaped as `\|` on output so it isn't mistaken for a column
 boundary. On input, `\|` is read back as a literal `|`. Other backslashes are left as they are.
+
+A table row is a single line, so a line break inside a field name or value is written as `<br>`.
+On input, `<br>` is left as it is.
 
 By default, markdown cells are not padded -- which renders identically in a Markdown viewer
 but can be awkward to read or maintain as raw text. Use `--omd-aligned` to pad each column

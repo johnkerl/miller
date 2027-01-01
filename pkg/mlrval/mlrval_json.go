@@ -100,11 +100,7 @@ var errPrematureEOF = errors.New("JSON parser: unexpected premature EOF")
 
 func (mv *Mlrval) UnmarshalJSON(inputBytes []byte) error {
 	*mv = *FromPending()
-	decoder := json.NewDecoder(bytes.NewReader(inputBytes))
-	pmv, eof, err := MlrvalDecodeFromJSON(decoder)
-	if eof {
-		return fmt.Errorf("JSON parser: unexpected premature EOF")
-	}
+	pmv, err := TryUnmarshalJSON(inputBytes)
 	if err != nil {
 		return err
 	}
@@ -116,9 +112,16 @@ func TryUnmarshalJSON(inputBytes []byte) (pmv *Mlrval, err error) {
 	decoder := json.NewDecoder(bytes.NewReader(inputBytes))
 	pmv, eof, err := MlrvalDecodeFromJSON(decoder)
 	if eof {
-		err = fmt.Errorf("JSON parser: unexpected premature EOF")
+		return nil, errPrematureEOF
 	}
-	return pmv, err
+	if err != nil {
+		return nil, err
+	}
+	// The decoder stops after one value, e.g. after the 2023 in 2023-01-05.
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("JSON parser: unexpected text after JSON value")
+	}
+	return pmv, nil
 }
 
 func MlrvalDecodeFromJSON(decoder *json.Decoder) (
@@ -137,7 +140,16 @@ func MlrvalDecodeFromJSON(decoder *json.Decoder) (
 	if err != nil {
 		return nil, false, err
 	}
+	return MlrvalDecodeFromJSONToken(decoder, startToken)
+}
 
+// MlrvalDecodeFromJSONToken is like MlrvalDecodeFromJSON, but the caller has
+// already read the first token of the value from the decoder.
+func MlrvalDecodeFromJSONToken(decoder *json.Decoder, startToken json.Token) (
+	mlrval *Mlrval,
+	eof bool,
+	err error,
+) {
 	delimiter, isDelim := startToken.(json.Delim)
 	if !isDelim {
 		if startToken == nil {
@@ -317,11 +329,10 @@ func (mv *Mlrval) marshalJSONError(outputIsStdout bool) (string, error) {
 	return colorizer.MaybeColorizeValue(mv.printrep, outputIsStdout), nil
 }
 
+// Arrays can have absent elements, e.g. [$x, $y] when there is no field y. Write them as null, like null-gaps.
 func (mv *Mlrval) marshalJSONAbsent(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_ABSENT)
-	return "", fmt.Errorf(
-		"internal coding error: absent-values should not have been assigned",
-	)
+	return colorizer.MaybeColorizeValue("null", outputIsStdout), nil
 }
 
 func (mv *Mlrval) marshalJSONNull(outputIsStdout bool) (string, error) {

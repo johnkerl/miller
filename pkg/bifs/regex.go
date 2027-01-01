@@ -212,11 +212,11 @@ func BIF_string_does_not_match_regexp(input1, input2 *mlrval.Mlrval) (retval *ml
 }
 
 func BIF_regextract(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
-	if !input1.IsString() {
-		return mlrval.FromNotStringError("!=~", input1)
+	if !input1.IsStringOrVoid() {
+		return mlrval.FromNotStringError("regextract", input1)
 	}
 	if !input2.IsString() {
-		return mlrval.FromNotStringError("!=~", input2)
+		return mlrval.FromNotStringError("regextract", input2)
 	}
 	regex := lib.CompileMillerRegexOrDie(input2.AcquireStringValue())
 	match := regex.FindStringIndex(input1.AcquireStringValue())
@@ -227,7 +227,7 @@ func BIF_regextract(input1, input2 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_regextract_or_else(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
-	if !input1.IsString() {
+	if !input1.IsStringOrVoid() {
 		return mlrval.FromNotStringError("regextract_or_else", input1)
 	}
 	if !input2.IsString() {

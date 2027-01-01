@@ -101,6 +101,9 @@ func transformerJoinUsage(
 	fmt.Fprintf(o, "Functionality is essentially the same as the system \"join\" command, but for\n")
 	fmt.Fprintf(o, "record streams.\n")
 	WriteVerbOptions(o, joinOptions)
+	fmt.Fprintf(o, "If a non-join field has the same name but different values in paired left and right\n")
+	fmt.Fprintf(o, "records, the right value is kept and a warning is printed to stderr. Use --lp and/or\n")
+	fmt.Fprintf(o, "--rp to keep both.\n")
 	fmt.Fprintf(o, "File-format options default to those for the right file names on the Miller\n")
 	fmt.Fprintf(o, "argument list, but may be overridden for the left file as follows. Please see\n")
 	fmt.Fprintf(o, "the main \"%s --help\" for more information on syntax for these arguments:\n", "mlr")
@@ -329,6 +332,9 @@ type TransformerJoin struct {
 	// For sorted/doubly-streaming input
 	joinBucketKeeper *utils.JoinBucketKeeper
 
+	// Output field names already warned about, so each is reported once per run.
+	overwriteWarnedFieldNames map[string]bool
+
 	recordTransformerFunc RecordTransformerFunc
 }
 
@@ -347,6 +353,7 @@ func NewTransformerJoin(
 		leftBucketsByJoinFieldValues:     nil,
 		leftUnpairableRecordsAndContexts: nil,
 		joinBucketKeeper:                 nil,
+		overwriteWarnedFieldNames:        make(map[string]bool),
 	}
 	// Suppose left file has "id,foo,bar" and right has "id,baz,quux" and the join field name is
 	// "id".  If they ask for --lk id,foo we should keep only id,foo from the left file. But if
@@ -677,6 +684,7 @@ func (tr *TransformerJoin) formAndEmitPairs(
 			_, ok := tr.rightFieldNameSet[pr.Key]
 			if !ok {
 				key := rightPrefix + pr.Key
+				tr.warnIfOverwriting(outrec, key, pr.Value)
 				outrec.PutCopy(key, pr.Value)
 			}
 		}
@@ -691,6 +699,25 @@ func (tr *TransformerJoin) formAndEmitPairs(
 		*outputRecordsAndContexts = append(*outputRecordsAndContexts, outrecAndContext)
 	}
 	////fmt.Println("-- pairs end") // VERBOSE
+}
+
+// warnIfOverwriting tells the user when a right-record field is about to replace
+// a field of the same name and a different value in the paired output record.
+func (tr *TransformerJoin) warnIfOverwriting(
+	outrec *mlrval.Mlrmap,
+	key string,
+	newValue *mlrval.Mlrval,
+) {
+	oldValue := outrec.Get(key)
+	if oldValue == nil || tr.overwriteWarnedFieldNames[key] || oldValue.String() == newValue.String() {
+		return
+	}
+	tr.overwriteWarnedFieldNames[key] = true
+	fmt.Fprintf(
+		os.Stderr,
+		"mlr %s: warning: field \"%s\" is in both the left and right records; keeping the right value. Use --lp or --rp to keep both.\n",
+		verbNameJoin, key,
+	)
 }
 
 // There are two kinds of left non-pair records: (a) those lacking the

@@ -392,9 +392,11 @@ func (tr *TransformerStep) Transform(
 		// records for shift_lead, forward-sliding-window, etc. steppers.
 		for pe := tr.log.Head; pe != nil; pe = pe.Next {
 			logEntry := pe.Value
-			// Shift by one -- if 'current' is the 9th record and 'next' is 10th, and there's no
-			// 11th, 'current' becomes the 10th and the 'next' becomes nil.
-			logEntry.windowKeeper.Ingest(nil)
+			// Shift until this record is current. One shift is enough unless its group has fewer
+			// records than the look-ahead, in which case the window never filled.
+			for logEntry.windowKeeper.Get(0) != logEntry.recordAndContext {
+				logEntry.windowKeeper.Ingest(nil)
+			}
 			tr.handleDrainRecord(logEntry, outputRecordsAndContexts)
 		}
 
@@ -1175,6 +1177,11 @@ func (stepper *tStepperFromFirst) process(
 		return
 	}
 
+	if currval.IsVoid() {
+		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
+		return
+	}
+
 	fromFirst := mlrval.FromInt(0)
 	if stepper.first == nil {
 		stepper.first = currval.Copy()
@@ -1512,6 +1519,13 @@ func (stepper *tStepperEWMA) process(
 	// stepper is combined with a forward-window stepper such as shift_lead,
 	// over heterogeneous data.
 	if currval == nil {
+		return
+	}
+
+	if currval.IsVoid() {
+		for i := range stepper.alphas {
+			currec.PutCopy(stepper.outputFieldNames[i], mlrval.VOID)
+		}
 		return
 	}
 
