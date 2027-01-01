@@ -202,6 +202,7 @@ func (node *DirectOosvarRvalueNode) Evaluate(
 	if value == nil {
 		return mlrval.ABSENT.StrictModeCheck(state.StrictMode, "@"+node.variableName)
 	}
+	value.MarkArrayRead()
 	return value
 }
 
@@ -240,6 +241,7 @@ func (node *LocalVariableNode) Evaluate(
 ) *mlrval.Mlrval {
 	value := state.Stack.Get(node.stackVariable)
 	if value != nil {
+		value.MarkArrayRead()
 		return value
 	}
 

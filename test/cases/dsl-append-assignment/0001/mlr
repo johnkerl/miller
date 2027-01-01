@@ -1,0 +1,83 @@
+# Assignments of the form 'a = append(a, ...)' are done in place when possible.
+# The results must be as if the array were always copied.
+func f() {
+  @a = append(@a, "f1");
+  @a = append(@a, "f2");
+  @a[1] = "f3";
+  return "f";
+}
+func g(arr a) {
+  a = append(a, "g1");
+  a = append(a, "g2");
+  return a;
+}
+end {
+  print "Loop over the array being appended to";
+  a = [1, 2, 3];
+  a = append(a, 4);
+  a = append(a, 5);
+  for (e in a) {
+    a = append(a, 10 * e);
+    a = append(a, 100 * e);
+    a[4] = "new";
+    print e;
+  }
+  print a;
+
+  print "Copies are independent";
+  b = a;
+  a = append(a, "a");
+  b = append(b, "b");
+  a = append(a, "a");
+  b[1] = "b";
+  c = g(a);
+  s = a[1:2];
+  s = append(s, "s");
+  print [a, b, c, s];
+
+  print "Element refers to the array";
+  a = [1, 2];
+  a = append(a, a);
+  a = append(a, a[1]);
+  a = append(a, a);
+  print a;
+
+  print "Element expression modifies the array";
+  @a = [1];
+  @a = append(@a, 2);
+  @a = append(@a, f());
+  print @a;
+  @a = append(@a, [@a, f(), @a]);
+  print @a;
+
+  print "Loop over all out-of-stream variables";
+  @* = {"a": [1, 2], "b": [3, 4]};
+  for ((k1, k2), v in @*) {
+    @b = append(@b, 5);
+    @b[3] = k1 . k2;
+    print k1 . ":" . k2 . ":" . v;
+  }
+  print @*;
+
+  print "Scoping";
+  a = [1];
+  if (true) {
+    a = append(a, 2);
+    a = append(a, 3);
+    var a = [];
+    a = append(a, 4);
+    a = append(a, 5);
+    print a;
+  }
+  print a;
+
+  print "Not arrays";
+  x = 3;
+  x = append(x, 4);
+  print x;
+  y = append(y, 4);
+  print y;
+  unset a;
+  a = append(a, 1);
+  print a;
+}

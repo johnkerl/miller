@@ -1,0 +1,55 @@
+Loop over the array being appended to
+1
+2
+3
+4
+5
+[1, 2, 3, "new", 5, 10, 100, 20, 200, 30, 300, 40, 400, 50, 500]
+Copies are independent
+[
+  [1, 2, 3, "new", 5, 10, 100, 20, 200, 30, 300, 40, 400, 50, 500, "a", "a"],
+  ["b", 2, 3, "new", 5, 10, 100, 20, 200, 30, 300, 40, 400, 50, 500, "b"],
+  [1, 2, 3, "new", 5, 10, 100, 20, 200, 30, 300, 40, 400, 50, 500, "a", "a", "g1", "g2"],
+  [1, 2, "s"]
+]
+Element refers to the array
+[
+  1,
+  2,
+  [1, 2],
+  1,
+  [
+    1,
+    2,
+    [1, 2],
+    1
+  ]
+]
+Element expression modifies the array
+[1, 2, "f"]
+[
+  1,
+  2,
+  "f",
+  [
+    [1, 2, "f"],
+    "f",
+    ["f3", 2, "f", "f1", "f2"]
+  ]
+]
+Loop over all out-of-stream variables
+a:1:1
+a:2:2
+b:1:3
+b:2:4
+{
+  "a": [1, 2],
+  "b": [3, 4, "b2", 5, 5, 5]
+}
+Scoping
+[4, 5]
+[1, 2, 3]
+Not arrays
+(error)
+(error)
+(error)

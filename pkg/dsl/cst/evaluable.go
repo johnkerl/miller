@@ -206,5 +206,6 @@ func (node *IndirectOosvarValueNode) Evaluate(
 		return mlrval.ABSENT.StrictModeCheck(state.StrictMode, "@["+oosvarName.String()+"]")
 	}
 
+	value.MarkArrayRead()
 	return value
 }

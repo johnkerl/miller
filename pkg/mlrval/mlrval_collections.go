@@ -163,6 +163,26 @@ func (mv *Mlrval) ArrayAppend(value *Mlrval) {
 
 }
 
+// IsUnreadArray, MarkArrayUnread, and MarkArrayRead are for appending in place
+// to arrays held by DSL variables. See AppendAssignmentNode.
+func (mv *Mlrval) IsUnreadArray() bool {
+	return mv.unreadArray
+}
+
+func (mv *Mlrval) MarkArrayUnread() {
+	if mv.IsArray() {
+		mv.unreadArray = true
+	}
+}
+
+// MarkArrayRead writes only if needed, since values other than unread arrays
+// can be shared with other goroutines.
+func (mv *Mlrval) MarkArrayRead() {
+	if mv.unreadArray {
+		mv.unreadArray = false
+	}
+}
+
 func (mv *Mlrval) MapGet(key *Mlrval) Mlrval {
 	if !mv.IsMap() {
 		return *FromNotMapError("map[]", mv)

@@ -59,6 +59,9 @@ type Mlrval struct {
 	// Enumeration for string / int / float / boolean / etc.
 	// I would call this "type" not "mvtype" but "type" is a keyword in Go.
 	mvtype MVType
+	// True for an array which a DSL variable holds and which nothing has read
+	// since it was stored there. See AppendAssignmentNode.
+	unreadArray bool
 }
 
 const INVALID_PRINTREP = "(bug-if-you-see-this:case-2)"
