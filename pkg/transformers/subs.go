@@ -368,24 +368,30 @@ func (tr *TransformerSubs) fieldAcceptorAll(
 
 // safe_sub implements sub, but doesn't produce error-type on non-string input.
 func safe_sub(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
-	if input1.IsString() {
-		return bifs.BIF_sub(input1, input2, input3)
-	}
-	return input1
+	return subFieldText(input1, input2, input3, bifs.BIF_sub)
 }
 
 // safe_gsub implements gsub, but doesn't produce error-type on non-string input.
 func safe_gsub(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
-	if input1.IsString() {
-		return bifs.BIF_gsub(input1, input2, input3)
-	}
-	return input1
+	return subFieldText(input1, input2, input3, bifs.BIF_gsub)
 }
 
 // safe_ssub implements ssub, but doesn't produce error-type on non-string input.
 func safe_ssub(input1, input2, input3 *mlrval.Mlrval) *mlrval.Mlrval {
-	if input1.IsString() {
-		return bifs.BIF_ssub(input1, input2, input3)
+	return subFieldText(input1, input2, input3, bifs.BIF_ssub)
+}
+
+// subFieldText applies the subber to the text of a string or number. If that
+// changes the text, the type is inferred again, as for a field read from a
+// file: "$5" to "5" gives an int. Otherwise the value is returned as is.
+func subFieldText(input1, input2, input3 *mlrval.Mlrval, subber bifs.TernaryFunc) *mlrval.Mlrval {
+	if !input1.IsString() && !input1.IsNumeric() {
+		return input1
 	}
-	return input1
+	oldValue := input1.String()
+	newValue := subber(mlrval.FromString(oldValue), input2, input3).String()
+	if newValue == oldValue {
+		return input1
+	}
+	return mlrval.FromDeferredType(newValue)
 }
