@@ -232,10 +232,13 @@ func getRecordBatchExplicitTSVHeader(
 			}
 
 			record := arena.NewRecord()
-			if !reader.readerOptions.AllowRaggedCSVInput {
+			// headerKeys produces one context name per distinct record key.
+			// With dedupe off, repeated names shorten that list and must
+			// still overwrite earlier values. Extra fields can collide too.
+			if len(fields) == len(reader.headerStrings) && len(reader.headerStrings) == len(context.HeaderFieldNames) {
 				for i, field := range fields {
 					field = lib.TSVDecodeField(field)
-					arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+					arena.PutDeferredNew(record, reader.headerStrings[i], field)
 				}
 			} else {
 				nh := int64(len(reader.headerStrings))
@@ -347,10 +350,11 @@ func getRecordBatchImplicitTSVHeader(
 		}
 
 		record := arena.NewRecord()
-		if !reader.readerOptions.AllowRaggedCSVInput {
+		// Implicit column numbers are unique.
+		if len(fields) == len(reader.headerStrings) {
 			for i, field := range fields {
 				field = lib.TSVDecodeField(field)
-				arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+				arena.PutDeferredNew(record, reader.headerStrings[i], field)
 			}
 		} else {
 			nh := int64(len(reader.headerStrings))
