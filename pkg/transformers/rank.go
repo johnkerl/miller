@@ -144,10 +144,9 @@ type TransformerRank struct {
 }
 
 type tRankSortedFieldState struct {
-	count               int64
-	rank                int64
-	havePreviousValue   bool
-	previousValueString string
+	count         int64
+	rank          int64
+	previousValue *mlrval.Mlrval // nil until the first value is seen
 }
 
 func NewTransformerRank(
@@ -209,11 +208,11 @@ func (tr *TransformerRank) transformSorted(
 					statesForGroup[rankFieldName] = state
 				}
 				state.count++
-				valueString := value.String() // 1, 1.0, and 1.000 are distinct
-				if !state.havePreviousValue || valueString != state.previousValueString {
+				// Compare by value, not by string, so that 1, 1.0, and 0x1 are ties
+				// just as they are without --sorted.
+				if state.previousValue == nil || !mlrval.Equals(value, state.previousValue) {
 					state.rank = state.count
-					state.previousValueString = valueString
-					state.havePreviousValue = true
+					state.previousValue = value.Copy()
 				}
 				inrec.PutCopy(rankFieldName+"_rank", mlrval.FromInt(state.rank))
 			}
