@@ -5,6 +5,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	strptime "github.com/johnkerl/miller/v6/pkg/pbnjay-strptime"
@@ -61,9 +62,9 @@ func BIF_sec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_nsec2gmt_unary(input1 *mlrval.Mlrval) *mlrval.Mlrval {
-	intValue, errValue := input1.GetIntValueOrError("nsec2gmt")
-	if errValue != nil {
-		return errValue
+	intValue, ok := input1.GetIntValue()
+	if !ok {
+		return input1
 	}
 	numDecimalPlaces := 0
 	return mlrval.FromString(lib.Nsec2GMT(intValue, numDecimalPlaces))
@@ -148,7 +149,7 @@ func BIF_sec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.Ml
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -168,7 +169,7 @@ func BIF_nsec2localtime_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -272,7 +273,7 @@ func BIF_strftime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.M
 		return errValue
 	}
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -285,7 +286,7 @@ func BIF_strfntime_local_ternary(input1, input2, input3 *mlrval.Mlrval) *mlrval.
 	if errValue != nil {
 		return errValue
 	}
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -321,15 +322,7 @@ func strftimeHelper(
 		inputTime = lib.EpochSecondsToGMT(epochSeconds)
 	}
 
-	// Convert argument 2 to a strftime format string.
-	//
-	// Miller fractional-second formats are like "%6S", and were so in the C
-	// implementation. However, in the strftime package we're using in the Go
-	// port, extension-formats are only a single byte so we need to rewrite
-	// them to "%6".
-	formatString := extensionRegex.ReplaceAllString(input2.AcquireStringValue(), "$1")
-
-	formatter, err := strftime.New(formatString, strftimeExtensions)
+	formatter, err := getStrftimeFormatter(input2.AcquireStringValue())
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -368,15 +361,7 @@ func strfntimeHelper(
 		inputTime = lib.EpochNanosecondsToGMT(epochNanoseconds)
 	}
 
-	// Convert argument 2 to a strfntime format string.
-	//
-	// Miller fractional-second formats are like "%6S", and were so in the C
-	// implementation. However, in the strfntime package we're using in the Go
-	// port, extension-formats are only a single byte so we need to rewrite
-	// them to "%6".
-	formatString := extensionRegex.ReplaceAllString(input2.AcquireStringValue(), "$1")
-
-	formatter, err := strftime.New(formatString, strftimeExtensions)
+	formatter, err := getStrftimeFormatter(input2.AcquireStringValue())
 	if err != nil {
 		return mlrval.FromError(err)
 	}
@@ -384,6 +369,41 @@ func strfntimeHelper(
 	outputString := formatter.FormatString(inputTime)
 
 	return mlrval.FromString(outputString)
+}
+
+var strftimeFormatters = make(map[string]*strftime.Strftime)
+var strftimeFormattersMutex sync.Mutex
+
+// Format strings can come from record fields, so there is no limit on how many there are.
+const strftimeFormattersMaxSize = 1000
+
+// getStrftimeFormatter keeps the formatters, since creating one takes longer than using it.
+func getStrftimeFormatter(millerFormat string) (*strftime.Strftime, error) {
+	strftimeFormattersMutex.Lock()
+	formatter, ok := strftimeFormatters[millerFormat]
+	strftimeFormattersMutex.Unlock()
+	if ok {
+		return formatter, nil
+	}
+
+	// Formats from record fields are slices of the input line, so don't keep that in memory.
+	millerFormat = strings.Clone(millerFormat)
+
+	// Miller fractional-second formats are like "%6S", and were so in the C
+	// implementation. However, in the strftime package we're using in the Go
+	// port, extension-formats are only a single byte so we need to rewrite
+	// them to "%6".
+	formatString := extensionRegex.ReplaceAllString(millerFormat, "$1")
+
+	formatter, err := strftime.New(formatString, strftimeExtensions)
+	if err == nil {
+		strftimeFormattersMutex.Lock()
+		if len(strftimeFormatters) < strftimeFormattersMaxSize {
+			strftimeFormatters[millerFormat] = formatter
+		}
+		strftimeFormattersMutex.Unlock()
+	}
+	return formatter, err
 }
 
 // This is support for %1S .. %9S in format strings, using github.com/lestrrat-go/strftime.
@@ -687,7 +707,7 @@ func bif_strptime_local_ternary_aux(input1, input2, input3 *mlrval.Mlrval, produ
 	formatString := input2.AcquireStringValue()
 	locationString := input3.AcquireStringValue()
 
-	location, err := time.LoadLocation(locationString)
+	location, err := lib.LoadLocation(locationString)
 	if err != nil {
 		return mlrval.FromError(err)
 	}

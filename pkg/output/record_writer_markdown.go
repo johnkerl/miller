@@ -49,8 +49,11 @@ func (writer *RecordWriterMarkdown) Write(
 	return writer.writeStreaming(outrec, bufferedOutputStream, outputIsStdout)
 }
 
+// A table row is one line, so line breaks within a cell become <br>.
+var markdownEscaper = strings.NewReplacer("|", "\\|", "\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+
 func escapeMarkdownValue(value string) string {
-	return strings.ReplaceAll(value, "|", "\\|")
+	return markdownEscaper.Replace(value)
 }
 
 func (writer *RecordWriterMarkdown) writeStreaming(
