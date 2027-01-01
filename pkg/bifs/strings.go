@@ -379,6 +379,12 @@ func BIF_capitalize(input1 *mlrval.Mlrval) *mlrval.Mlrval {
 }
 
 func BIF_clean_whitespace(input1 *mlrval.Mlrval) *mlrval.Mlrval {
+	// Only strings can have whitespace to clean. Other types would not survive the
+	// round trip through their string representation: maps, arrays, and JSON null
+	// would come back as strings.
+	if !input1.IsStringOrVoid() {
+		return input1
+	}
 	mv := BIF_strip(
 		BIF_collapse_whitespace_regexp(
 			input1, _whitespace_regexp,
