@@ -53,7 +53,6 @@ func VerbErrorf(verb, format string, args ...interface{}) error {
 // VerbGetIntArg ensures there is something in the value position and parses it as int64.
 // E.g. with ["-n", "10"], returns 10.
 func VerbGetIntArg(verb string, opt string, args []string, pargi *int, argc int) (int64, error) {
-	flag := args[*pargi]
 	stringArg, err := VerbGetStringArg(verb, opt, args, pargi, argc)
 	if err != nil {
 		return 0, err
@@ -61,7 +60,7 @@ func VerbGetIntArg(verb string, opt string, args []string, pargi *int, argc int)
 	retval, err := strconv.ParseInt(stringArg, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("%s %s: could not scan flag \"%s\" argument \"%s\" as int",
-			"mlr", verb, flag, stringArg)
+			"mlr", verb, opt, stringArg)
 	}
 	return retval, nil
 }
@@ -69,7 +68,6 @@ func VerbGetIntArg(verb string, opt string, args []string, pargi *int, argc int)
 // VerbGetFloatArg ensures there is something in the value position and parses it as float64.
 // E.g. with ["-n", "10.3"], returns 10.3.
 func VerbGetFloatArg(verb string, opt string, args []string, pargi *int, argc int) (float64, error) {
-	flag := args[*pargi]
 	stringArg, err := VerbGetStringArg(verb, opt, args, pargi, argc)
 	if err != nil {
 		return 0, err
@@ -77,7 +75,7 @@ func VerbGetFloatArg(verb string, opt string, args []string, pargi *int, argc in
 	retval, err := strconv.ParseFloat(stringArg, 64)
 	if err != nil {
 		return 0, fmt.Errorf("%s %s: could not scan flag \"%s\" argument \"%s\" as float",
-			"mlr", verb, flag, stringArg)
+			"mlr", verb, opt, stringArg)
 	}
 	return retval, nil
 }
