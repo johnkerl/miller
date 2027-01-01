@@ -516,8 +516,9 @@ func (tr *TransformerNest) explodePairsAcrossFields(
 			svalue := mvalue.String()
 
 			recordEntry := originalEntry
-			pieces := lib.SplitString(svalue, tr.nestedFS)
-			for _, piece := range pieces {
+			// Not lib.SplitString so 'x=' will map to 'x=', rather than no field at all
+			pieces := strings.SplitSeq(svalue, tr.nestedFS)
+			for piece := range pieces {
 				pair := strings.SplitN(piece, tr.nestedPS, 2)
 				if len(pair) == 2 { // there is a pair
 					recordEntry = inrec.PutReferenceAfter(
@@ -566,8 +567,10 @@ func (tr *TransformerNest) explodePairsAcrossRecords(
 		}
 
 		svalue := mvalue.String()
-		pieces := lib.SplitString(svalue, tr.nestedFS)
-		for _, piece := range pieces {
+
+		// Not lib.SplitString so 'x=' will map to 'x=', rather than no record at all
+		pieces := strings.SplitSeq(svalue, tr.nestedFS)
+		for piece := range pieces {
 			outrec := inrec.Copy()
 
 			originalEntry := outrec.GetEntry(fieldName)

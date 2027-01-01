@@ -48,7 +48,7 @@ GENMD-RUN-COMMAND
 echo 'x=,y=3' | mlr put '$a=log($x);$b=log($y)'
 GENMD-EOF
 
-with the exception that the `min` and `max` functions are special: if one argument is non-null, it wins:
+with the exception that the `min` and `max` functions are special: empty sorts after numbers, so `min` returns the number and `max` returns empty:
 
 GENMD-RUN-COMMAND
 echo 'x=,y=3' | mlr put '$a=min($x,$y);$b=max($x,$y)'
@@ -92,6 +92,8 @@ echo 'x=2,y=3' | mlr put '$a=min($x,$v);$b=max($u,$y);$c=min($u,$v)'
 GENMD-EOF
 
 * Likewise, for assignment to maps, **absent-valued keys or values result in a skipped assignment**.
+
+* An absent value in an array, such as `$y` in `[$x, $y]` when there is no field `y`, is written as `null` in JSON output.
 
 The reasoning is as follows:
 

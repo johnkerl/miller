@@ -24,6 +24,9 @@ func TestBIF_strftime_strptime_roundtrip(t *testing.T) {
 		"%Y-%m-%d %H:%M:%S",
 		"%F %k:%M:%S",
 		"%F %l:%M:%S %p",
+		"%s",
+		"%F %H:%M:%3S",
+		"%F %T.%N",
 	}
 
 	epochSecondsValues := []int64{
@@ -205,6 +208,24 @@ func TestBIF_strfntime_fractional_seconds(t *testing.T) {
 	for _, c := range cases {
 		output := BIF_strfntime(nanos, mlrval.FromString(c.format))
 		assert.Equal(t, c.want, output.String(), "strfntime(%v, %q)", nanos, c.format)
+
+		format := mlrval.FromString("%F %H:%M:" + c.format)
+		formatted := BIF_strfntime(nanos, format)
+		parsed := BIF_strpntime(formatted, format)
+		assert.Equal(t, formatted.String(), BIF_strfntime(parsed, format).String(), "round trip for %s", c.format)
+	}
+}
+
+func TestBIF_strpntime_nanoseconds(t *testing.T) {
+	for _, f := range []string{"%F %T.%N", "%s.%N", "%s%N", "%Y%m%d%H%M%S%N"} {
+		format := mlrval.FromString(f)
+		for _, nanos := range []int64{0, 123, -1, 1440768801123456789} {
+			formatted := BIF_strfntime(mlrval.FromInt(nanos), format)
+			parsed := BIF_strpntime(formatted, format)
+			got, ok := parsed.GetIntValue()
+			assert.True(t, ok, "strpntime(%q, %q)", formatted, f)
+			assert.Equal(t, nanos, got, "round trip for %q", f)
+		}
 	}
 }
 

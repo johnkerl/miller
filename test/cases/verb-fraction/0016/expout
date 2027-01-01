@@ -1,0 +1,30 @@
+[
+{
+  "x": 1,
+  "y": 2,
+  "s": 1,
+  "x_cumulative_fraction": 0.11111111,
+  "y_cumulative_fraction": 0.18181818
+},
+{
+  "x": null,
+  "y": 3,
+  "s": 1,
+  "x_cumulative_fraction": "",
+  "y_cumulative_fraction": 0.45454545
+},
+{
+  "x": 3,
+  "y": null,
+  "s": 0,
+  "x_cumulative_fraction": 0.44444444,
+  "y_cumulative_fraction": ""
+},
+{
+  "x": 5,
+  "y": 6,
+  "s": null,
+  "x_cumulative_fraction": 1,
+  "y_cumulative_fraction": 1
+}
+]

@@ -1,0 +1,1 @@
+mlr --icsv --ojson merge-fields -k -a mode,antimode -f a,b,c -o out ${CASEDIR}/input

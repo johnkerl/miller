@@ -1,0 +1,1 @@
+$or_else = regextract_or_else($code, "[a-z]+", "none"); $plus = regextract($code, "[a-z]+"); $star = regextract($code, "[a-z]*")

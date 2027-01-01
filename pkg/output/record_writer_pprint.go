@@ -49,11 +49,11 @@ func (writer *RecordWriterPPRINT) Write(
 			// * New batch
 			// * No old batch to print
 			writer.batch = append(writer.batch, outrec)
-			temp := strings.Join(outrec.GetKeys(), ",")
+			temp := outrec.GetKeysJoined()
 			writer.lastJoinedHeader = &temp
 		} else {
 			// May or may not continue the same homogeneous batch
-			joinedHeader := strings.Join(outrec.GetKeys(), ",")
+			joinedHeader := outrec.GetKeysJoined()
 			if *writer.lastJoinedHeader != joinedHeader {
 				// Print and free old batch
 				nonEmpty := writer.writeHeterogenousList(

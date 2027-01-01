@@ -126,7 +126,6 @@ type Reader struct {
 	// Comment character are returned as a single field, and LastIsComment
 	// returns true for them. With leading whitespace the Comment character
 	// becomes part of the field, unless TrimLeadingSpace is true.
-	// MILLER-SPECIFIC UPDATE: Comment is compared as a single byte, not as a rune.
 	// Comment must be a valid rune and must not be \r, \n,
 	// or the Unicode replacement character (0xFFFD).
 	// It must also not be equal to Comma.
@@ -341,7 +340,7 @@ func (r *Reader) readRecord(dst []string) ([]string, error) {
 	// * Users can do things like `# a"b` in their comments without getting an
 	//   imbalanced-double-quote error.
 	if r.Comment != 0 {
-		prefix := []byte{byte(r.Comment)}
+		prefix := []byte(string(r.Comment))
 		r.lastIsComment = bytes.HasPrefix(line, prefix) ||
 			r.TrimLeadingSpace && bytes.HasPrefix(bytes.TrimLeftFunc(line, unicode.IsSpace), prefix)
 		if r.lastIsComment {
