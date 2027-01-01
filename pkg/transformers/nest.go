@@ -341,7 +341,7 @@ func NewTransformerNest(
 		// implode uses fieldRegex directly when doRegexes
 		tr.regex = fieldRegex
 	} else {
-		regexString := "^" + fieldName + "_[0-9]+$"
+		regexString := "^" + regexp.QuoteMeta(fieldName) + "_[0-9]+$"
 		regex, err := lib.CompileMillerRegex(regexString)
 		if err != nil {
 			return nil, cli.VerbErrorf(verbNameNest, "cannot compile regex [%s]", regexString)

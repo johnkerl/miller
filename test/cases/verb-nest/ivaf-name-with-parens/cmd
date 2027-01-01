@@ -1,0 +1,1 @@
+mlr --csv nest --implode --values --across-fields -f 'price (USD)' ${CASEDIR}/input.csv
