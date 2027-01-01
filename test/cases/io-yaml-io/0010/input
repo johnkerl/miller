@@ -1,0 +1,4 @@
+{"name": "deploy", "script": "\n  set -e\n  run\n"}
+{"name": "empty first line", "script": "\nfoo\nbar\n"}
+{"name": "leading space", "script": " foo\nbar\n"}
+{"name": "leading tab", "script": "\tfoo\nbar\n"}

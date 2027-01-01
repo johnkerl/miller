@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func TestMlrvalFromYAMLNativeScalars(t *testing.T) {
@@ -43,7 +43,7 @@ func TestMlrvalFromYAMLNativeScalars(t *testing.T) {
 }
 
 func TestMlrvalFromYAMLNativeMap(t *testing.T) {
-	// gopkg.in/yaml.v3 unmarshals into map[string]interface{}
+	// The YAML library unmarshals into map[string]interface{}
 	m := map[string]interface{}{
 		"a": 1,
 		"b": "two",
