@@ -1,13 +1,17 @@
 package transformers
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/johnkerl/miller/v6/pkg/cli"
+	"github.com/johnkerl/miller/v6/pkg/lib"
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
 	"github.com/johnkerl/miller/v6/pkg/output"
 	"github.com/johnkerl/miller/v6/pkg/types"
@@ -19,6 +23,8 @@ const splitDefaultFileNamePartJoiner = "_"
 
 var splitOptions = []OptionSpec{
 	{Flag: "-n", Arg: "{n}", Type: "int", Desc: "Cap output file sizes at N records."},
+	{Flag: "-b", Arg: "{size}", Type: "string",
+		Desc: "Cap output file sizes in bytes, including headers. Optional suffix: KB, MB, GB, KiB, MiB, or GiB."},
 	{Flag: "-m", Arg: "{m}", Type: "int", Desc: "Produce M files, round-robining records among them."},
 	{Flag: "-g", Arg: "{a,b,c}", Type: "csv-list", Desc: "Write separate files with records having distinct values for the specified field names."},
 	{Flag: "--prefix", Arg: "{p}", Type: "string", Desc: "Output filename prefix. Default \"split\"."},
@@ -44,7 +50,10 @@ func transformerSplitUsage(
 	fmt.Fprintf(o, "Usage: %s %s [options] {filename}\n", "mlr", verbNameSplit)
 	WriteVerbOptions(o, splitOptions)
 	fmt.Fprintf(o,
-		`Exactly one of -m, -n, or -g must be supplied.
+		`Exactly one of -m, -n, -b, or -g must be supplied.
+-b keeps records intact and stops with an error if a record and its header
+cannot fit in an empty file. It supports csv, csvlite, tsv, dkvp, dkvpx,
+nidx, and jsonl output and cannot be combined with -a.
 Any of the output-format command-line flags (see mlr -h). For example, using
   mlr --icsv --from myfile.csv split --ojson -n 1000
 the input is CSV, but the output files are JSON.
@@ -53,6 +62,9 @@ Examples: Suppose myfile.csv has 1,000,000 records.
 
 100 output files, 10,000 records each. First 10,000 records in split_1.csv, next in split_2.csv, etc.
   mlr --csv --from myfile.csv split -n 10000
+
+CSV files of at most 1,000,000,000 bytes each, including a header in each file.
+  mlr --csv --from myfile.csv split -b 1GB
 
 10 output files, 100,000 records each. Records 1,11,21,etc in split_1.csv, records 2,12,22, etc in split_2.csv, etc.
   mlr --csv --from myfile.csv split -m 10
@@ -77,6 +89,26 @@ See also the "tee" DSL function which lets you do more ad-hoc customization.
 `)
 }
 
+func parseSplitByteLimit(size string) (int64, error) {
+	multiplier := int64(1)
+	number := size
+	for suffix, scale := range map[string]int64{
+		"KB": 1_000, "MB": 1_000_000, "GB": 1_000_000_000,
+		"KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30,
+	} {
+		if prefix, ok := strings.CutSuffix(size, suffix); ok {
+			number = prefix
+			multiplier = scale
+			break
+		}
+	}
+	n, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || n <= 0 || n > math.MaxInt64/multiplier {
+		return 0, cli.VerbErrorf(verbNameSplit, "-b requires a positive byte size; got %q", size)
+	}
+	return n * multiplier, nil
+}
+
 func transformerSplitParseCLI(
 	pargi *int,
 	argc int,
@@ -91,6 +123,7 @@ func transformerSplitParseCLI(
 	argi++
 
 	var n int64 = 0
+	var byteLimit int64
 	doMod := false
 	doSize := false
 	var groupByFieldNames []string = nil
@@ -135,6 +168,16 @@ func transformerSplitParseCLI(
 				return nil, cli.VerbErrorf(verb, "-n must be positive; got %d", n)
 			}
 			doSize = true
+
+		case "-b":
+			size, err := cli.VerbGetStringArg(verb, opt, args, &argi, argc)
+			if err != nil {
+				return nil, err
+			}
+			byteLimit, err = parseSplitByteLimit(size)
+			if err != nil {
+				return nil, err
+			}
 
 		case "-m":
 			n, err = cli.VerbGetIntArg(verb, opt, args, &argi, argc)
@@ -206,11 +249,19 @@ func transformerSplitParseCLI(
 	}
 
 	doGroup := groupByFieldNames != nil
-	if !doMod && !doSize && !doGroup {
-		return nil, cli.VerbErrorf(verb, "-n, -g, or -s is required")
+	if lib.BoolToInt(doMod)+lib.BoolToInt(doSize)+lib.BoolToInt(doGroup)+lib.BoolToInt(byteLimit > 0) != 1 {
+		return nil, cli.VerbErrorf(verb, "exactly one of -n, -m, -b, or -g is required")
 	}
-	if (doMod && doSize) || (doMod && doGroup) || (doSize && doGroup) {
-		return nil, cli.VerbErrorf(verb, "-n, -g, and -s are mutually exclusive")
+	if byteLimit > 0 {
+		if doAppend {
+			return nil, cli.VerbErrorf(verb, "-b cannot be combined with -a")
+		}
+		// Only writers which emit the entire record immediately and have no trailer.
+		switch localOptions.WriterOptions.OutputFileFormat {
+		case "csv", "csvlite", "tsv", "dkvp", "dkvpx", "nidx", "jsonl":
+		default:
+			return nil, cli.VerbErrorf(verb, "-b does not support %s output", localOptions.WriterOptions.OutputFileFormat)
+		}
 	}
 
 	if err := cli.FinalizeWriterOptions(&localOptions.WriterOptions); err != nil {
@@ -242,6 +293,12 @@ func transformerSplitParseCLI(
 	if err != nil {
 		return nil, err
 	}
+	if byteLimit > 0 {
+		transformer.byteWriter = output.NewByteSplitWriter(
+			transformer.recordWriterOptions, byteLimit, transformer.makeUngroupedOutputFileName,
+		)
+		transformer.recordTransformerFunc = transformer.splitByBytes
+	}
 
 	return transformer, nil
 }
@@ -259,9 +316,10 @@ type TransformerSplit struct {
 	recordWriterOptions      *cli.TWriterOptions
 	doAppend                 bool
 
-	// For doSize ungrouped: only one file open at a time
+	// For -n and -b: only one file open at a time
 	outputHandler    output.OutputHandler
 	previousQuotient int64
+	byteWriter       *output.ByteSplitWriter
 
 	// For all other cases: multiple files open at a time
 	outputHandlerManager output.OutputHandlerManager
@@ -377,6 +435,31 @@ func (tr *TransformerSplit) splitModUngrouped(
 			}
 			return fmt.Errorf("mlr: file-close error: %v", errs[0])
 		}
+	}
+	return nil
+}
+
+func (tr *TransformerSplit) splitByBytes(
+	in *types.RecordAndContext,
+	out *[]*types.RecordAndContext,
+	_ <-chan bool,
+	_ chan<- bool,
+) error {
+	if in.EndOfStream {
+		*out = append(*out, in)
+		return tr.byteWriter.Close()
+	}
+
+	// Some writers (e.g. JSON Lines with --jvquoteall) modify the record.
+	record := in
+	if tr.emitDownstream {
+		record = in.Copy()
+	}
+	if err := tr.byteWriter.WriteRecordAndContext(record); err != nil {
+		return errors.Join(err, tr.byteWriter.Close())
+	}
+	if tr.emitDownstream {
+		*out = append(*out, in)
 	}
 	return nil
 }
