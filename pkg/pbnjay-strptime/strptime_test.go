@@ -519,6 +519,26 @@ func TestFractionalSecondPrecision(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestNanoseconds(t *testing.T) {
+	require.NoError(t, Check("%N"))
+	got, err := Parse("1970-01-01 01:00:00.000000123+0100", "%F %T.%N%z")
+	require.NoError(t, err)
+	assert.True(t, got.Equal(time.Unix(0, 123)))
+
+	got, err = Parse("1234567891970", "%N%Y")
+	require.NoError(t, err)
+	assert.True(t, got.Equal(time.Unix(0, 123456789)))
+
+	for _, input := range []string{"", "12345678", "1234567890", "12345x789", ".12345678"} {
+		_, err := Parse(input, "%N")
+		assert.Error(t, err, "input %q", input)
+	}
+	_, err = Parse("123456789X", "%NZ")
+	assert.Error(t, err)
+	_, err = Parse("%N", "%%N")
+	require.NoError(t, err)
+}
+
 func TestNumericWeekdays(t *testing.T) {
 	cases := []struct {
 		input  string
@@ -579,6 +599,7 @@ func TestEpochSeconds(t *testing.T) {
 		{"[1709552468]", "[%s]", 1709552468, 0},
 		{"1709552468%", "%s%%", 1709552468, 0},
 		{"1709552468.25", "%s.%f", 1709552468, 250000000},
+		{"1709552468.000000123", "%s.%N", 1709552468, 123},
 		{"1709552468", "%s.%f", 1709552468, 0},
 		{"1709552468.25 UTC", "%s.%f UTC", 1709552468, 250000000},
 		{"1709552468 UTC", "%s.%f UTC", 1709552468, 0},
@@ -619,6 +640,9 @@ func TestEpochSeconds(t *testing.T) {
 		{"9223372036854775808", "%s"},
 		{"-9223372036854775809", "%s"},
 		{"1709552468 13", "%s %m"},
+		{"1.123", "%s.%N"},
+		{"012345678", "%s%N"},
+		{"-012345678", "%s%N"},
 	} {
 		_, err := Parse(tc.input, tc.format)
 		assert.Error(t, err, "%q %q", tc.input, tc.format)

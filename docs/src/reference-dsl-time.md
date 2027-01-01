@@ -335,6 +335,7 @@ Available format strings for `strptime`:
 | `%m` |  Month as a zero-padded decimal number. |
 | `%M` |  Minute as a zero-padded decimal number. |
 | `%n` |  Zero or more whitespace characters (same as `%t`). |
+| `%N` |  Nanoseconds as exactly nine decimal digits. |
 | `%p` |  `AM` or `PM`. |
 | `%r` |  Equivalent to `%I:%M:%S %p`. |
 | `%R` |  Equivalent to `%H:%M`. |
@@ -355,7 +356,7 @@ Available format strings for `strptime`:
 
 Weekday fields (`%a`, `%A`, `%u`, and `%w`) are parsed but do not set or validate the calendar date.
 
-With `%s`, the result is that number of seconds since the epoch, regardless of timezone. A fraction read with `%f` is added to it, so `-1.5` with `%s.%f` is `-0.5`, matching how `strftime` writes `%s` and `%N`. Any other fields are parsed but not used.
+With `%s`, the result is that number of seconds since the epoch, regardless of timezone. A fraction read with `%f` or `%N` is added to it, so `-1.5` with `%s.%f` is `-0.5`, matching how `strftime` writes `%s` and `%N`. Any other fields are parsed but not used.
 
 Examples:
 

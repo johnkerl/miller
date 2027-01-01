@@ -45,8 +45,9 @@ THE SOFTWARE.
 //         modes: when format has ".%f", the literal "." and fractional digits are
 //         optional (e.g. "2022-04-03 17:38:20 UTC", "2022-04-03 17:38:20. UTC", or
 //         "2022-04-03 17:38:20.123 UTC" all parse with "%Y-%m-%d %H:%M:%S.%f UTC").
+//     %N  Nanoseconds as exactly nine decimal digits.
 //     %s  Integer seconds since the epoch, optionally negative. This sets the time by
-//         itself: %f adds a fraction, and other fields are parsed but not used.
+//         itself: %f or %N adds a fraction, and other fields are parsed but not used.
 //     %z  UTC offset in the form +HHMM or -HHMM.
 //     %Z  Time zone name. UTC, EST, CST
 //     %c  Locale’s date and time representation. Shorthand for "%a %b %e %H:%M:%S %Y".
@@ -309,12 +310,15 @@ func strptime_tz(
 		dotOptional := strings.HasSuffix(partBetweenPercentSigns, ".") && partsIndex+1 < nparts &&
 			strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "f")
 		// Now sil becomes the offset of this part within the strptime-style input.
-		if formatCode == 'u' || formatCode == 'w' {
+		if formatCode == 'u' || formatCode == 'w' || formatCode == 'N' {
+			sil = 1
+			if formatCode == 'N' {
+				sil = len(templateComponent)
+			}
 			remaining := strptimeInput[inputIdx:]
-			if len(remaining) == 0 || !strings.HasPrefix(remaining[1:], partBetweenPercentSigns[1:]) {
+			if len(remaining) < sil || !strings.HasPrefix(remaining[sil:], partBetweenPercentSigns[1:]) {
 				return time.Time{}, ErrFormatMismatch
 			}
-			sil = 1
 		} else if formatCode == 'A' || formatCode == 'B' || formatCode == 's' {
 			remaining := strptimeInput[inputIdx:]
 			switch formatCode {
@@ -324,6 +328,14 @@ func strptime_tz(
 				sil = fullNameLen(remaining, time.January, time.December)
 			case 's':
 				sil = epochSecondsLen(remaining)
+				// In %s%N, leave the last nine digits for the nanosecond field.
+				if partBetweenPercentSigns == "s" && partsIndex+1 < nparts &&
+					strings.HasPrefix(partsBetweenPercentSigns[partsIndex+1], "N") {
+					sil -= len(formatMap['N'])
+					if sil <= 0 {
+						return time.Time{}, ErrFormatMismatch
+					}
+				}
 			}
 			if sil != -1 {
 				literal := partBetweenPercentSigns[1:]
@@ -490,6 +502,10 @@ func strptime_tz(
 					}
 				}
 				// sil==0: no fraction, add nothing
+			} else if formatCode == 'N' {
+				// Go needs a decimal point and a boundary before any following numeric layout.
+				goLibTemplate += "." + templateComponent + " "
+				goLibInput += "." + strptimeInput[inputIdx:inputIdx+sil] + " "
 			} else if formatCode == 'u' || formatCode == 'w' {
 				// Match Go's weekday-name behavior: parse it, but derive the date
 				// from the calendar fields rather than the weekday.
@@ -733,6 +749,7 @@ var (
 		'j': "__2",
 		'm': "01",
 		'M': "04",
+		'N': "000000000",
 		'p': "PM",
 		's': "", // handled separately: Go has no template for this
 		'S': "05",
