@@ -1,0 +1,7 @@
+end {
+  print [func(a) {return a}];
+  print concat(1, func(a) {return a});
+  m = {};
+  m[1] = func(a) {return a};
+  print m;
+}
