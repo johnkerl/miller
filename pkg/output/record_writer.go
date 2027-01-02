@@ -40,3 +40,18 @@ func sameTableHeader(first, row *mlrval.Mlrmap) bool {
 	}
 	return true
 }
+
+// Compare in record order without constructing a new key for every row.
+func sameStreamingHeader(header []string, record *mlrval.Mlrmap) bool {
+	if int64(len(header)) != record.FieldCount {
+		return false
+	}
+	entry := record.Head
+	for _, name := range header {
+		if name != entry.Key {
+			return false
+		}
+		entry = entry.Next
+	}
+	return true
+}
