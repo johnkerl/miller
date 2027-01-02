@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/johnkerl/miller/v6/pkg/mlrval"
+	"github.com/johnkerl/miller/v6/pkg/types"
 )
 
 func TestParseStepperCount(t *testing.T) {
@@ -85,7 +86,7 @@ func TestStepperInputFromNameWithCounts(t *testing.T) {
 		{"delta", true, 0, 0},
 		{"delta_2", true, 0, 0},
 		{"ratio_2", true, 0, 0},
-		{"slwin_2_3", true, 2, 3},
+		{"slwin_2_3", true, 0, 3},
 		{"shift_lag_0", false, 0, 0},
 		{"delta_x", false, 0, 0},
 		{"nonesuch", false, 0, 0},
@@ -210,5 +211,64 @@ func TestValueRing(t *testing.T) {
 	}
 	if nBack != nil {
 		t.Errorf("push 12: nBack = %v; want nil", nBack)
+	}
+}
+
+// The next verb in the chain runs concurrently, and may change a record as soon as step has emitted
+// it. So step must not read emitted records again for later ones.
+func TestStepDoesNotReadEmittedRecords(t *testing.T) {
+	stepperNames := []string{
+		"slwin_2_2", "slwin_3_0", "slwin_0_1", "shift", "shift_lag_2", "shift_lead", "delta", "ratio_2",
+		"rsum", "rprod", "counter", "from-first", "ewma",
+	}
+
+	// Steps over 1, 4, (absent), 9, (empty), 16, 25 and returns the output as text, optionally
+	// deleting the field from each record as soon as it is emitted.
+	run := func(stepperName string, deleteAfterEmit bool) string {
+		stepperInput := stepperInputFromName(stepperName)
+		if stepperInput == nil {
+			return ""
+		}
+		tr, err := NewTransformerStep([]*tStepperInput{stepperInput}, []string{"x"}, nil, []string{"0.5"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := ""
+		context := types.NewContext()
+		process := func(recordAndContext *types.RecordAndContext) {
+			var outputs []*types.RecordAndContext
+			if err := tr.Transform(recordAndContext, &outputs, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, output := range outputs {
+				if output.EndOfStream {
+					continue
+				}
+				before := output.Record.Copy()
+				before.Remove("x")
+				text += before.String() + "\n"
+				if deleteAfterEmit {
+					output.Record.Remove("x")
+				}
+			}
+		}
+		for _, value := range []string{"1", "4", "absent", "9", "", "16", "25"} {
+			record := mlrval.NewMlrmapAsRecord()
+			if value == "absent" {
+				record.PutCopy("y", mlrval.FromInt(3))
+			} else {
+				record.PutCopy("x", mlrval.FromInferredType(value))
+			}
+			process(types.NewRecordAndContext(record, context))
+		}
+		process(types.NewEndOfStreamMarker(context))
+		return text
+	}
+
+	for _, stepperName := range stepperNames {
+		want := run(stepperName, false)
+		if got := run(stepperName, true); got != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", stepperName, got, want)
+		}
 	}
 }
