@@ -1,0 +1,1 @@
+mlr --ijsonl --ocsv put -q -f ${CASEDIR}/mlr test/cases/io-redirect-errors/input.jsonl

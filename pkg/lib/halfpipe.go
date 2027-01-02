@@ -40,7 +40,12 @@ func OpenOutboundHalfPipe(commandString string) (*os.File, error) {
 	procAttr.Sys = platform.GetShellSysProcAttr(shellRunArray)
 
 	process, err := os.StartProcess(shellRunArray[0], shellRunArray, &procAttr)
+	// The child process gets its own copy of the descriptor at start. Ours needs
+	// to be closed: otherwise, if the command exits without reading all its
+	// input, writes to the pipe block rather than returning an error.
+	_ = readPipe.Close()
 	if err != nil {
+		_ = writePipe.Close()
 		return nil, err
 	}
 

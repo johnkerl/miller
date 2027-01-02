@@ -1,0 +1,2 @@
+mlr: error closing tee "| head -n 1":
+write |1: broken pipe

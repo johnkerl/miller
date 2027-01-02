@@ -1,0 +1,1 @@
+mlr --ojsonl seqgen --stop 100000 then tee -p 'head -n 1' then nothing

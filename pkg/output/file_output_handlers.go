@@ -313,6 +313,7 @@ type FileOutputHandler struct {
 	recordOutputChannel  chan []*types.RecordAndContext // list of *types.RecordAndContext
 	recordDoneChannel    chan bool
 	recordErroredChannel chan error
+	recordError          error // set once the channel-writer has stopped on an error
 }
 
 func newOutputHandlerCommon(
@@ -442,8 +443,21 @@ func (handler *FileOutputHandler) WriteRecordAndContext(
 	}
 
 	// TODO: myybe refactor to batch better
-	handler.recordOutputChannel <- []*types.RecordAndContext{outrecAndContext}
-	return nil
+	return handler.sendToChannelWriter([]*types.RecordAndContext{outrecAndContext})
+}
+
+// sendToChannelWriter returns an error if the channel-writer has stopped on one,
+// in which case nothing is reading from the recordOutputChannel anymore.
+func (handler *FileOutputHandler) sendToChannelWriter(
+	recordsAndContexts []*types.RecordAndContext,
+) error {
+	if handler.recordError == nil {
+		select {
+		case handler.recordError = <-handler.recordErroredChannel: // details already printed
+		case handler.recordOutputChannel <- recordsAndContexts:
+		}
+	}
+	return handler.recordError
 }
 
 func (handler *FileOutputHandler) setUpRecordWriter() error {
@@ -474,36 +488,31 @@ func (handler *FileOutputHandler) setUpRecordWriter() error {
 	return nil
 }
 
-func (handler *FileOutputHandler) Close() (retval error) {
-	retval = nil
-
+func (handler *FileOutputHandler) Close() error {
 	if handler.recordOutputChannel != nil {
 		// TODO: see if we need a real context
 		emptyContext := types.Context{}
-		handler.recordOutputChannel <- types.NewEndOfStreamMarkerList(&emptyContext)
+		_ = handler.sendToChannelWriter(types.NewEndOfStreamMarkerList(&emptyContext))
 
-		// Wait for the output channel to drain
-		done := false
-		for !done {
-			select {
-			case werr := <-handler.recordErroredChannel:
-				done = true
-				retval = werr // details already printed
-			case <-handler.recordDoneChannel:
-				done = true
-			}
+		// Wait for the output channel to drain. If there's an error, it's sent
+		// before the done-writing signal.
+		<-handler.recordDoneChannel
+		select {
+		case handler.recordError = <-handler.recordErroredChannel: // details already printed
+		default:
 		}
 	}
 
-	if retval != nil {
-		return retval
+	// Even after an error, write out the records which came before it. Return the
+	// first error: a later one is likely to be a consequence of it.
+	err := handler.recordError
+	if flushErr := handler.bufferedOutputStream.Flush(); err == nil {
+		err = flushErr
 	}
-
-	if err := handler.bufferedOutputStream.Flush(); err != nil {
-		return err
+	if handler.closeable { // e.g. not stdout
+		if closeErr := handler.handle.Close(); err == nil {
+			err = closeErr
+		}
 	}
-	if handler.closeable {
-		return handler.handle.Close()
-	} // e.g. stdout
-	return nil
+	return err
 }

@@ -208,6 +208,13 @@ func ReplMain(args []string) int {
 		return 1
 	}
 
+	// Finish writing redirected output
+	err = repl.cstRootNode.ProcessEndOfStream()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", repl.replName, err)
+		return 1
+	}
+
 	err = repl.bufferedRecordOutputStream.Flush()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "mlr %s: %v\n", repl.replName, err)

@@ -420,20 +420,21 @@ func (root *RootNode) NeedsFullStreamRun() bool {
 }
 
 func (root *RootNode) ProcessEndOfStream() error {
+	errs := []error{}
 	for _, outputHandlerManager := range root.outputHandlerManagers {
-		errs := outputHandlerManager.Close()
-		if len(errs) != 0 {
-			// Print any additional errors here; return the first one.
-			for _, err := range errs[1:] {
-				fmt.Fprintf(
-					os.Stderr,
-					"%s: error on end-of-stream close: %v\n",
-					"mlr",
-					err,
-				)
-			}
-			return fmt.Errorf("mlr: error on end-of-stream close: %v", errs[0])
+		errs = append(errs, outputHandlerManager.Close()...)
+	}
+	if len(errs) != 0 {
+		// Print any additional errors here; return the first one.
+		for _, err := range errs[1:] {
+			fmt.Fprintf(
+				os.Stderr,
+				"%s: error on end-of-stream close: %v\n",
+				"mlr",
+				err,
+			)
 		}
+		return fmt.Errorf("mlr: error on end-of-stream close: %v", errs[0])
 	}
 	return nil
 }
