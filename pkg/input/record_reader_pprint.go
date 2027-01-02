@@ -265,9 +265,9 @@ func (reader *RecordReaderPprintFixedSplit) getRecords(
 		}
 
 		record := arena.NewRecord()
-		if !reader.readerOptions.AllowRaggedCSVInput {
+		if canAppendFields(fields, reader.headerStrings, context) {
 			for i, field := range fields {
-				arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+				arena.PutDeferredNew(record, reader.headerStrings[i], field)
 			}
 		} else {
 			nh := int64(len(reader.headerStrings))
@@ -546,9 +546,9 @@ func getRecordBatchExplicitPprintHeader(
 			}
 
 			record := arena.NewRecord()
-			if !reader.readerOptions.AllowRaggedCSVInput {
+			if canAppendFields(fields, reader.headerStrings, context) {
 				for i, field := range fields {
-					arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+					arena.PutDeferredNew(record, reader.headerStrings[i], field)
 				}
 			} else {
 				nh := int64(len(reader.headerStrings))
@@ -685,9 +685,9 @@ func getRecordBatchImplicitPprintHeader(
 		}
 
 		record := arena.NewRecord()
-		if !reader.readerOptions.AllowRaggedCSVInput {
+		if len(fields) == len(reader.headerStrings) {
 			for i, field := range fields {
-				arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+				arena.PutDeferredNew(record, reader.headerStrings[i], field)
 			}
 		} else {
 			nh := int64(len(reader.headerStrings))

@@ -249,12 +249,12 @@ func getRecordBatchExplicitCSVHeader(
 			}
 
 			record := arena.NewRecord()
-			if !reader.readerOptions.AllowRaggedCSVInput {
+			if canAppendFields(fields, reader.headerStrings, context) {
 				for i, field := range fields {
 					if reader.useVoidRep && field == reader.voidRep {
 						field = ""
 					}
-					arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+					arena.PutDeferredNew(record, reader.headerStrings[i], field)
 				}
 			} else {
 				nh := int64(len(reader.headerStrings))
@@ -368,12 +368,12 @@ func getRecordBatchImplicitCSVHeader(
 		}
 
 		record := arena.NewRecord()
-		if !reader.readerOptions.AllowRaggedCSVInput {
+		if len(fields) == len(reader.headerStrings) {
 			for i, field := range fields {
 				if reader.useVoidRep && field == reader.voidRep {
 					field = ""
 				}
-				arena.PutDeferred(record, reader.headerStrings[i], field, dedupeFieldNames)
+				arena.PutDeferredNew(record, reader.headerStrings[i], field)
 			}
 		} else {
 			nh := int64(len(reader.headerStrings))

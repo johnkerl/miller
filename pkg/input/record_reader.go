@@ -77,6 +77,14 @@ func headerKeys(header []string, dedupe bool) (keys []string, fieldNames []strin
 	return header, fieldNames
 }
 
+// canAppendFields reports whether each input field has a distinct record key.
+// headerKeys produces one context name per distinct key. With dedupe off,
+// repeated names shorten that list and must still overwrite earlier values.
+// Extra fields can also collide with numeric header names.
+func canAppendFields(fields, header []string, context *types.Context) bool {
+	return len(fields) == len(header) && len(header) == len(context.HeaderFieldNames)
+}
+
 // dedupeFieldName returns name if it is not taken, else the first of name_2,
 // name_3, etc. which is not taken. The caller must then take the returned name.
 // nextSuffixes has the next suffix to try for each repeated name, so that many
