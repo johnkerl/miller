@@ -156,7 +156,8 @@ func (scr *Script) run() error {
 		return err
 	}
 
-	return nil
+	// Finish writing redirected output
+	return scr.cstRootNode.ProcessEndOfStream()
 }
 
 func (scr *Script) closeBufferedOutputStream() error {

@@ -1,0 +1,1 @@
+emit > ENV["CASEDIR"]."/out.csv", mapsum({"a": 1}, {"b": 2})

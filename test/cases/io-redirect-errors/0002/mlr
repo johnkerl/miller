@@ -1,0 +1,2 @@
+tee > ENV["CASEDIR"]."/out.1.csv", $*;
+emit > ENV["CASEDIR"]."/out.2.csv", mapselect($*, "type");

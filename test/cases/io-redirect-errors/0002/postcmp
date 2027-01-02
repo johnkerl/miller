@@ -1,0 +1,2 @@
+${CASEDIR}/expect.1.csv ${CASEDIR}/out.1.csv
+${CASEDIR}/expect.2.csv ${CASEDIR}/out.2.csv

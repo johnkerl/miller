@@ -1,0 +1,3 @@
+mlr: CSV schema change: first keys "type,id"; current keys "type,name"
+mlr: error closing tee "> ${CASEDIR}/out.csv":
+exiting due to data error

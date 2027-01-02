@@ -1,0 +1,1 @@
+mlr --ijsonl --ocsv tee ${CASEDIR}/out.csv then nothing test/cases/io-redirect-errors/input.jsonl
