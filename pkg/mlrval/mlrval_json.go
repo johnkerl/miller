@@ -309,6 +309,8 @@ func (mv *Mlrval) marshalJSONAux(
 		return mv.marshalJSONArray(jsonFormatting, elementNestingDepth, outputIsStdout)
 	case MT_MAP:
 		return mv.marshalJSONMap(jsonFormatting, elementNestingDepth, outputIsStdout)
+	case MT_FUNC:
+		return mv.marshalJSONFunc(outputIsStdout)
 	case MT_DIM: // MT_DIM is one past the last valid type
 		return "", fmt.Errorf("internal coding error detected")
 	}
@@ -348,6 +350,13 @@ func (mv *Mlrval) marshalJSONVoid(outputIsStdout bool) (string, error) {
 func (mv *Mlrval) marshalJSONString(outputIsStdout bool) (string, error) {
 	lib.InternalCodingErrorIf(mv.mvtype != MT_STRING)
 
+	return colorizer.MaybeColorizeValue(millerJSONEncodeString(mv.printrep), outputIsStdout), nil
+}
+
+// Function literals can be held in arrays and maps. Write them as their names,
+// which is what printing one on its own does.
+func (mv *Mlrval) marshalJSONFunc(outputIsStdout bool) (string, error) {
+	lib.InternalCodingErrorIf(mv.mvtype != MT_FUNC)
 	return colorizer.MaybeColorizeValue(millerJSONEncodeString(mv.printrep), outputIsStdout), nil
 }
 
