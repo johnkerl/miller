@@ -232,10 +232,7 @@ func getRecordBatchExplicitTSVHeader(
 			}
 
 			record := arena.NewRecord()
-			// headerKeys produces one context name per distinct record key.
-			// With dedupe off, repeated names shorten that list and must
-			// still overwrite earlier values. Extra fields can collide too.
-			if len(fields) == len(reader.headerStrings) && len(reader.headerStrings) == len(context.HeaderFieldNames) {
+			if canAppendFields(fields, reader.headerStrings, context) {
 				for i, field := range fields {
 					field = lib.TSVDecodeField(field)
 					arena.PutDeferredNew(record, reader.headerStrings[i], field)
