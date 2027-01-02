@@ -284,11 +284,11 @@ func strptime_tz(
 		if formatCode == 'G' || formatCode == 'g' || formatCode == 'V' || formatCode == 'U' || formatCode == 'W' {
 			literal := partBetweenPercentSigns[1:]
 			remaining := strptimeInput[inputIdx:]
-			if (formatCode == 'U' || formatCode == 'W') && literal == "" && partsIndex+1 < nparts &&
-				oneDigitWeekBeforeWeekday(remaining, partsBetweenPercentSigns[partsIndex+1]) {
-				remaining = remaining[:1]
+			next := ""
+			if partsIndex+1 < nparts {
+				next = partsBetweenPercentSigns[partsIndex+1]
 			}
-			n, val, ok := parseWeekField(formatCode, remaining, literal)
+			n, val, ok := parseWeekField(formatCode, remaining, literal, next)
 			if !ok {
 				return time.Time{}, ErrFormatMismatch
 			}
@@ -417,12 +417,21 @@ func strptime_tz(
 					sil = -1
 				}
 			} else {
+				literal := partBetweenPercentSigns[1:]
+				remaining := strptimeInput[inputIdx:]
+				sil = strings.Index(remaining, literal)
+				if hasCalendarWeekDirective && (formatCode == 'Y' || formatCode == 'y') {
+					// Prefer the full year if a digit literal also matches inside it.
+					width := len(templateComponent)
+					if sil >= 0 && sil < width && width <= len(remaining) &&
+						strings.HasPrefix(remaining[width:], literal) &&
+						strings.TrimLeft(remaining[:width], "0123456789") == "" {
+						sil = width
+					}
+				}
 				// Optional ".%f" (mixed modes): when format has ".%f" and next format code is 'f',
 				// the literal "." may be absent (e.g. "2022-04-03 17:38:20 UTC" vs "2022-04-03 17:38:20.123 UTC").
 				if dotOptional {
-					dotSearch := partBetweenPercentSigns[1:]
-					remaining := strptimeInput[inputIdx:]
-					sil = strings.Index(remaining, dotSearch)
 					// In %S.%f%z the offset sign ends whole seconds when the
 					// fraction is absent. A later dot may belong to a literal.
 					if partBetweenPercentSigns == "S." && partsIndex+2 < nparts &&
@@ -441,7 +450,7 @@ func strptime_tz(
 							if len(nextPart) == 1 && partsIndex+2 < nparts &&
 								len(partsBetweenPercentSigns[partsIndex+2]) > 0 &&
 								isWhitespaceDirective(int(partsBetweenPercentSigns[partsIndex+2][0])) &&
-								dotSearch == "." && formatCode == 'S' {
+								literal == "." && formatCode == 'S' {
 								// No literal follows the optional fraction: consume only the
 								// seconds, leaving the following whitespace/field untouched.
 								for sil = 0; sil < min(len(templateComponent), len(strptimeInput)-inputIdx); sil++ {
@@ -466,8 +475,6 @@ func strptime_tz(
 							}
 						}
 					}
-				} else {
-					sil = strings.Index(strptimeInput[inputIdx:], partBetweenPercentSigns[1:])
 				}
 			}
 		}
@@ -602,11 +609,7 @@ func strptime_tz(
 				// Match Go's weekday-name behavior: parse it, but derive the date
 				// from the calendar fields rather than the weekday.
 				digit := strptimeInput[inputIdx]
-				if formatCode == 'u' {
-					if digit < '1' || digit > '7' {
-						return time.Time{}, ErrFormatMismatch
-					}
-				} else if digit < '0' || digit > '6' {
+				if !validNumericWeekday(formatCode, digit) {
 					return time.Time{}, ErrFormatMismatch
 				}
 				day := time.Weekday((digit - '0') % 7)
@@ -766,17 +769,18 @@ func isWhitespaceDirective(code int) bool {
 	return code == 'n' || code == 't'
 }
 
-func oneDigitWeekBeforeWeekday(s, next string) bool {
-	if len(s) < 2 || len(next) == 0 || (next[0] != 'u' && next[0] != 'w') {
+func validNumericWeekday(code int, digit byte) bool {
+	switch code {
+	case 'u':
+		return digit >= '1' && digit <= '7'
+	case 'w':
+		return digit >= '0' && digit <= '6'
+	default:
 		return false
 	}
-	literal := next[1:]
-	// Leave room for the weekday if only the one-digit week fits.
-	return strings.HasPrefix(s[2:], literal) &&
-		(len(s) == 2 || s[2] < '0' || s[2] > '9' || !strings.HasPrefix(s[3:], literal))
 }
 
-func parseWeekField(code int, s, literal string) (int, int, bool) {
+func parseWeekField(code int, s, literal, next string) (int, int, bool) {
 	minLen, maxLen := 4, 4
 	switch code {
 	case 'g':
@@ -801,6 +805,13 @@ func parseWeekField(code int, s, literal string) (int, int, bool) {
 				return n, val, val >= 1 && val <= 53
 			}
 			if code == 'U' || code == 'W' {
+				if next != "" && (next[0] == 'u' || next[0] == 'w') {
+					weekday := s[n+len(literal):]
+					if weekday == "" || !validNumericWeekday(int(next[0]), weekday[0]) ||
+						!strings.HasPrefix(weekday[1:], next[1:]) {
+						continue
+					}
+				}
 				return n, val, val <= 53
 			}
 			if code == 'g' && val < 69 {
