@@ -869,6 +869,14 @@ func (ring *tValueRing) push(value *mlrval.Mlrval) (nBack *mlrval.Mlrval, has bo
 	return nBack, has
 }
 
+// forEach visits the ring's values from oldest to newest. They are nil for
+// records which did not have the field, or have not been seen yet.
+func (ring *tValueRing) forEach(visit func(value *mlrval.Mlrval)) {
+	for i := range ring.values {
+		visit(ring.values[(ring.next+i)%len(ring.values)])
+	}
+}
+
 // Implementations of individual steppers, like "delta" or "rsum"
 
 // The stepper name may be "delta" for difference from the previous record, or
@@ -1549,10 +1557,10 @@ func (stepper *tStepperEWMA) process(
 }
 
 type tStepperSlwin struct {
-	inputFieldName     string
-	numRecordsBackward int
-	numRecordsForward  int
-	outputFieldName    string
+	inputFieldName    string
+	numRecordsForward int
+	outputFieldName   string
+	prevValues        *tValueRing // nil if there is no look-back
 }
 
 func stepperSlwintOwnsPrefix(
@@ -1582,8 +1590,11 @@ func stepperSlwinInputFromName(
 			return nil
 		}
 		return &tStepperInput{
-			name:               stepperName,
-			numRecordsBackward: numRecordsBackward, // doesn't use record-windowing; retains its own accumulators
+			name: stepperName,
+			// numRecordsBackward is 0: slwin caches previous values in its own struct
+			// rather than reading from the window keeper's stored (already-emitted) records,
+			// which avoids a race condition when downstream transformers run concurrently.
+			numRecordsBackward: 0,
 			numRecordsForward:  numRecordsForward,
 		}
 	} else {
@@ -1597,42 +1608,56 @@ func stepperSlwinAlloc(
 	_unused1 []string,
 	_unused2 []string,
 ) (tStepper, error) {
-	nb := stepperInput.numRecordsBackward
-	nf := stepperInput.numRecordsForward
-	return &tStepperSlwin{
-		inputFieldName:     inputFieldName,
-		outputFieldName:    fmt.Sprintf("%s_%d_%d", inputFieldName, nb, nf),
-		numRecordsBackward: nb,
-		numRecordsForward:  nf,
-	}, nil
+	var nb, nf int
+	if _, err := fmt.Sscanf(stepperInput.name, "slwin_%d_%d", &nb, &nf); err != nil {
+		return nil, err
+	}
+	stepper := &tStepperSlwin{
+		inputFieldName:    inputFieldName,
+		outputFieldName:   fmt.Sprintf("%s_%d_%d", inputFieldName, nb, nf),
+		numRecordsForward: nf,
+	}
+	if nb > 0 {
+		stepper.prevValues = newValueRing(nb)
+	}
+	return stepper, nil
 }
 
 func (stepper *tStepperSlwin) process(
 	windowKeeper *utils.TWindowKeeper,
 ) {
-	count := int64(0)
-	sum := mlrval.FromFloat(0.0)
-	for i := -stepper.numRecordsBackward; i <= stepper.numRecordsForward; i++ {
-		irac := windowKeeper.Get(i)
-		if irac == nil {
-			continue
-		}
-		rac := irac.(*types.RecordAndContext)
-		rec := rac.Record
-		val := rec.Get(stepper.inputFieldName)
-		if val == nil || val.IsVoid() {
-			continue
-		}
-		sum = bifs.BIF_plus_binary(sum, val)
-		count++
-	}
-
 	icur := windowKeeper.Get(0)
 	if icur == nil {
 		return
 	}
 	currac := icur.(*types.RecordAndContext)
 	currec := currac.Record
+
+	count := int64(0)
+	sum := mlrval.FromFloat(0.0)
+	accumulate := func(val *mlrval.Mlrval) {
+		if val != nil && !val.IsVoid() {
+			sum = bifs.BIF_plus_binary(sum, val)
+			count++
+		}
+	}
+
+	if stepper.prevValues != nil {
+		stepper.prevValues.forEach(accumulate)
+	}
+	for i := 0; i <= stepper.numRecordsForward; i++ {
+		if irac := windowKeeper.Get(i); irac != nil {
+			accumulate(irac.(*types.RecordAndContext).Record.Get(stepper.inputFieldName))
+		}
+	}
+
+	if stepper.prevValues != nil {
+		var newValue *mlrval.Mlrval = nil
+		if curval := currec.Get(stepper.inputFieldName); curval != nil {
+			newValue = curval.Copy()
+		}
+		stepper.prevValues.push(newValue)
+	}
 
 	if count == 0 {
 		currec.PutCopy(stepper.outputFieldName, mlrval.VOID)
@@ -1641,5 +1666,11 @@ func (stepper *tStepperSlwin) process(
 			stepper.outputFieldName,
 			bifs.BIF_divide(sum, mlrval.FromInt(count)),
 		)
+	}
+}
+
+func (stepper *tStepperSlwin) clearPrevValue() {
+	if stepper.prevValues != nil {
+		stepper.prevValues.push(nil)
 	}
 }
