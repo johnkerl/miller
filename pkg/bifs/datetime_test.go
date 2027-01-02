@@ -180,12 +180,9 @@ func TestBIF_datediff(t *testing.T) {
 	assert.True(t, BIF_datediff(mlrval.FromString("not-a-date"), ymd("2020-01-02"), mlrval.FromString("d")).IsError())
 }
 
-// TestBIF_strptime_still_unsupported_format_code checks that a format code
-// which remains unsupported (%U, week-of-year) still errors, i.e. that adding
-// the new codes didn't accidentally cause unsupported codes to be silently
-// ignored.
+// TestBIF_strptime_still_unsupported_format_code checks that strptime rejects %Q.
 func TestBIF_strptime_still_unsupported_format_code(t *testing.T) {
-	output := BIF_strptime(mlrval.FromString("2024-03-04 09"), mlrval.FromString("%Y-%m-%d %U"))
+	output := BIF_strptime(mlrval.FromString("2024-03-04 09"), mlrval.FromString("%Y-%m-%d %Q"))
 	assert.True(t, output.IsError())
 }
 
