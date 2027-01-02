@@ -34,6 +34,8 @@ THE SOFTWARE.
 //     %C  Century number (year / 100) as a decimal number (00-99).
 //     %y  Year without century as a zero-padded decimal number.
 //     %Y  Year with century as a decimal number.
+//     %U  Week number (00-53), with Sunday as the first day of the week.
+//     %W  Week number (00-53), with Monday as the first day of the week.
 //     %H  Hour (24-hour clock) as a zero-padded decimal number.
 //     %I  Hour (12-hour clock) as a zero-padded decimal number.
 //     %k  Hour (24-hour clock) as a space-padded decimal number.
@@ -146,6 +148,7 @@ func strptime_tz(
 	// E.g. re-write "%F" to "%Y-%m-%d".
 	strptimeFormat = expandShorthands(strptimeFormat)
 	hasCenturyDirective := hasDirective(strptimeFormat, 'C')
+	hasCalendarWeekDirective := hasDirective(strptimeFormat, 'U') || hasDirective(strptimeFormat, 'W')
 	hasCentury := false
 	century := 0
 	hasShortYear := false
@@ -182,7 +185,11 @@ func strptime_tz(
 	firstComponent := true // no leading space before first component (avoids Go parse quirks)
 	var hasYear, hasMonth, hasDay, hasYearDay, hasWeekday, hasISOYear, hasISOWeek bool
 	var weekday time.Weekday
+	weekdayConflict := false
 	var isoYear, isoWeek int
+	sundayWeek, mondayWeek := -1, -1
+	weekConflict := false
+	var yearLayout, yearInput string
 
 	partsBetweenPercentSigns := strings.Split(strptimeFormat, "%")
 	nparts := len(partsBetweenPercentSigns)
@@ -274,15 +281,28 @@ func strptime_tz(
 			continue
 		}
 
-		if formatCode == 'G' || formatCode == 'g' || formatCode == 'V' {
+		if formatCode == 'G' || formatCode == 'g' || formatCode == 'V' || formatCode == 'U' || formatCode == 'W' {
 			literal := partBetweenPercentSigns[1:]
-			n, val, ok := parseISOField(formatCode, strptimeInput[inputIdx:], literal)
+			remaining := strptimeInput[inputIdx:]
+			next := ""
+			if partsIndex+1 < nparts {
+				next = partsBetweenPercentSigns[partsIndex+1]
+			}
+			n, val, ok := parseWeekField(formatCode, remaining, literal, next)
 			if !ok {
 				return time.Time{}, ErrFormatMismatch
 			}
-			if formatCode == 'V' {
+			switch formatCode {
+			case 'U', 'W':
+				week := &sundayWeek
+				if formatCode == 'W' {
+					week = &mondayWeek
+				}
+				weekConflict = weekConflict || (*week >= 0 && *week != val)
+				*week = val
+			case 'V':
 				hasISOWeek, isoWeek = true, val
-			} else {
+			case 'G', 'g':
 				hasISOYear, isoYear = true, val
 			}
 			inputIdx += n + len(literal)
@@ -397,12 +417,21 @@ func strptime_tz(
 					sil = -1
 				}
 			} else {
+				literal := partBetweenPercentSigns[1:]
+				remaining := strptimeInput[inputIdx:]
+				sil = strings.Index(remaining, literal)
+				if hasCalendarWeekDirective && (formatCode == 'Y' || formatCode == 'y') {
+					// Prefer the full year if a digit literal also matches inside it.
+					width := len(templateComponent)
+					if sil >= 0 && sil < width && width <= len(remaining) &&
+						strings.HasPrefix(remaining[width:], literal) &&
+						strings.TrimLeft(remaining[:width], "0123456789") == "" {
+						sil = width
+					}
+				}
 				// Optional ".%f" (mixed modes): when format has ".%f" and next format code is 'f',
 				// the literal "." may be absent (e.g. "2022-04-03 17:38:20 UTC" vs "2022-04-03 17:38:20.123 UTC").
 				if dotOptional {
-					dotSearch := partBetweenPercentSigns[1:]
-					remaining := strptimeInput[inputIdx:]
-					sil = strings.Index(remaining, dotSearch)
 					// In %S.%f%z the offset sign ends whole seconds when the
 					// fraction is absent. A later dot may belong to a literal.
 					if partBetweenPercentSigns == "S." && partsIndex+2 < nparts &&
@@ -421,7 +450,7 @@ func strptime_tz(
 							if len(nextPart) == 1 && partsIndex+2 < nparts &&
 								len(partsBetweenPercentSigns[partsIndex+2]) > 0 &&
 								isWhitespaceDirective(int(partsBetweenPercentSigns[partsIndex+2][0])) &&
-								dotSearch == "." && formatCode == 'S' {
+								literal == "." && formatCode == 'S' {
 								// No literal follows the optional fraction: consume only the
 								// seconds, leaving the following whitespace/field untouched.
 								for sil = 0; sil < min(len(templateComponent), len(strptimeInput)-inputIdx); sil++ {
@@ -446,8 +475,6 @@ func strptime_tz(
 							}
 						}
 					}
-				} else {
-					sil = strings.Index(strptimeInput[inputIdx:], partBetweenPercentSigns[1:])
 				}
 			}
 		}
@@ -533,6 +560,17 @@ func strptime_tz(
 
 			// Use the format's literal as separator after each value (e.g. "/" for %m/%d/%Y) so Go parses unambiguously.
 			sep := partBetweenPercentSigns[1:]
+			if hasCalendarWeekDirective && sep != "" {
+				switch formatCode {
+				case 'Y', 'y', 'a', 'A', 'u', 'w':
+					// Check the literal even if the field width fell back to the layout width.
+					if !dotOptional && !strings.HasPrefix(strptimeInput[inputIdx+sil:], sep) {
+						return time.Time{}, ErrFormatMismatch
+					}
+					// Don't let Go interpret a matched literal (e.g. "3x") as a time field.
+					sep = " "
+				}
+			}
 			if firstComponent {
 				sep = ""
 				firstComponent = false
@@ -571,14 +609,11 @@ func strptime_tz(
 				// Match Go's weekday-name behavior: parse it, but derive the date
 				// from the calendar fields rather than the weekday.
 				digit := strptimeInput[inputIdx]
-				if formatCode == 'u' {
-					if digit < '1' || digit > '7' {
-						return time.Time{}, ErrFormatMismatch
-					}
-				} else if digit < '0' || digit > '6' {
+				if !validNumericWeekday(formatCode, digit) {
 					return time.Time{}, ErrFormatMismatch
 				}
 				day := time.Weekday((digit - '0') % 7)
+				weekdayConflict = weekdayConflict || (hasWeekday && weekday != day)
 				hasWeekday, weekday = true, day
 				goLibTemplate += templateComponent + sep
 				goLibInput += day.String()[:3] + sep
@@ -599,9 +634,16 @@ func strptime_tz(
 					hasFullYear = true
 				}
 				comp := strptimeInput[inputIdx : inputIdx+sil]
+				if formatCode == 'k' || formatCode == 'l' {
+					// Go's hour layouts accept digits but have no space-padding form.
+					comp = strings.TrimPrefix(comp, " ")
+				}
+				// Zero-pad numeric fields so single-digit input works (e.g. "1/07/2022" for %d/%m/%Y).
+				comp = zeroPadLeft(comp, len(templateComponent))
 				switch formatCode {
 				case 'Y', 'y':
 					hasYear = true
+					yearLayout, yearInput = templateComponent, comp
 				case 'm', 'b', 'B', 'h':
 					hasMonth = true
 				case 'd', 'e':
@@ -609,14 +651,10 @@ func strptime_tz(
 				case 'j':
 					hasYearDay = true
 				case 'a', 'A':
-					weekday, hasWeekday = parseWeekdayName(comp, formatCode == 'A')
+					day, ok := parseWeekdayName(comp, formatCode == 'A')
+					weekdayConflict = weekdayConflict || (ok && hasWeekday && weekday != day)
+					weekday, hasWeekday = day, ok
 				}
-				if formatCode == 'k' || formatCode == 'l' {
-					// Go's hour layouts accept digits but have no space-padding form.
-					comp = strings.TrimPrefix(comp, " ")
-				}
-				// Zero-pad numeric fields so single-digit input works (e.g. "1/07/2022" for %d/%m/%Y).
-				comp = zeroPadLeft(comp, len(templateComponent))
 				if formatCode == 'l' && comp == "00" {
 					return time.Time{}, ErrFormatMismatch
 				}
@@ -641,10 +679,12 @@ func strptime_tz(
 		return time.Time{}, ErrFormatMismatch
 	}
 
-	// Go's time layouts have no ISO week fields. Resolve them to a calendar date for time.Parse,
-	// unless the format already has a complete one. Anything less is an error, since the ISO
-	// fields would otherwise be dropped. With %s, other fields aren't used, so there's nothing to resolve.
+	// Resolve week dates before time.Parse so timezone rules apply to the resulting date.
+	// A complete calendar date or %s takes precedence over week fields.
 	hasCalendarDate := (hasYear || hasCentury) && (hasYearDay || (hasMonth && hasDay))
+	centuryYear := century*100 + shortYear
+	var weekDate time.Time
+	hasWeekDate := false
 	if (hasISOYear || hasISOWeek) && !hasCalendarDate && !haveEpochSeconds {
 		if !hasISOYear || !hasISOWeek || !hasWeekday {
 			return time.Time{}, ErrFormatMismatch
@@ -655,22 +695,46 @@ func strptime_tz(
 		if y, w := date.ISOWeek(); y != isoYear || w != isoWeek {
 			return time.Time{}, ErrFormatMismatch
 		}
-		goLibTemplate += " 2006-01-02"
-		goLibInput += date.Format(" 2006-01-02")
-		hasFullYear = true // so that %C doesn't replace the year
+		weekDate, hasWeekDate = date, true
 	}
 
-	if hasCentury && !hasFullYear {
-		year := century * 100
-		if hasShortYear {
-			year += shortYear
+	if (sundayWeek >= 0 || mondayWeek >= 0) && !hasCalendarDate && !haveEpochSeconds {
+		if (!hasYear && !hasShortYear) || !hasWeekday || weekdayConflict || weekConflict {
+			return time.Time{}, ErrFormatMismatch
 		}
+		year := centuryYear
+		if hasYear {
+			parsed, err := time.ParseInLocation(yearLayout, yearInput, time.UTC)
+			if err != nil {
+				return time.Time{}, ErrFormatMismatch
+			}
+			year = parsed.Year()
+		}
+		jan1 := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+		for start, week := range [...]int{sundayWeek, mondayWeek} {
+			if week < 0 {
+				continue
+			}
+			first := (start - int(jan1.Weekday()) + 7) % 7
+			day := (int(weekday) - start + 7) % 7
+			date := jan1.AddDate(0, 0, first+(week-1)*7+day)
+			if date.Year() != year || (hasWeekDate && date != weekDate) {
+				return time.Time{}, ErrFormatMismatch
+			}
+			weekDate, hasWeekDate = date, true
+		}
+	}
+
+	if hasWeekDate {
+		goLibTemplate += " 2006-01-02"
+		goLibInput += weekDate.Format(" 2006-01-02")
+	} else if hasCentury && !hasFullYear {
 		if goLibTemplate != "" && !strings.HasSuffix(goLibTemplate, " ") {
 			goLibTemplate += " "
 			goLibInput += " "
 		}
 		goLibTemplate += "2006"
-		goLibInput += fmt.Sprintf("%04d", year)
+		goLibInput += fmt.Sprintf("%04d", centuryYear)
 	}
 
 	if _debug {
@@ -705,12 +769,23 @@ func isWhitespaceDirective(code int) bool {
 	return code == 'n' || code == 't'
 }
 
-func parseISOField(code int, s, literal string) (int, int, bool) {
+func validNumericWeekday(code int, digit byte) bool {
+	switch code {
+	case 'u':
+		return digit >= '1' && digit <= '7'
+	case 'w':
+		return digit >= '0' && digit <= '6'
+	default:
+		return false
+	}
+}
+
+func parseWeekField(code int, s, literal, next string) (int, int, bool) {
 	minLen, maxLen := 4, 4
 	switch code {
 	case 'g':
 		minLen, maxLen = 2, 2
-	case 'V':
+	case 'V', 'U', 'W':
 		minLen, maxLen = 1, 2
 	}
 	for n := min(maxLen, len(s)); n >= minLen; n-- {
@@ -728,6 +803,16 @@ func parseISOField(code int, s, literal string) (int, int, bool) {
 		if val >= 0 {
 			if code == 'V' {
 				return n, val, val >= 1 && val <= 53
+			}
+			if code == 'U' || code == 'W' {
+				if next != "" && (next[0] == 'u' || next[0] == 'w') {
+					weekday := s[n+len(literal):]
+					if weekday == "" || !validNumericWeekday(int(next[0]), weekday[0]) ||
+						!strings.HasPrefix(weekday[1:], next[1:]) {
+						continue
+					}
+				}
+				return n, val, val <= 53
 			}
 			if code == 'g' && val < 69 {
 				val += 2000
@@ -958,8 +1043,10 @@ var (
 		'p': "PM",
 		's': "", // handled separately: Go has no template for this
 		'S': "05",
+		'U': "",
 		'u': "Mon",
 		'V': "",
+		'W': "",
 		'w': "Mon",
 		'y': "06",
 		'Y': "2006",
