@@ -45,7 +45,7 @@ func (writer *RecordWriterCSVLite) Write(
 		return nil
 	}
 
-	needToPrintHeader := !writer.sameHeader(outrec)
+	needToPrintHeader := !sameStreamingHeader(writer.lastHeader, outrec)
 	if needToPrintHeader {
 		if writer.lastHeader != nil {
 			bufferedOutputStream.WriteString(writer.writerOptions.ORS)
@@ -76,19 +76,4 @@ func (writer *RecordWriterCSVLite) Write(
 	writer.justWroteEmptyLine = false
 
 	return nil
-}
-
-// Compare in record order without constructing a new key for every row.
-func (writer *RecordWriterCSVLite) sameHeader(record *mlrval.Mlrmap) bool {
-	if int64(len(writer.lastHeader)) != record.FieldCount {
-		return false
-	}
-	entry := record.Head
-	for _, name := range writer.lastHeader {
-		if name != entry.Key {
-			return false
-		}
-		entry = entry.Next
-	}
-	return true
 }

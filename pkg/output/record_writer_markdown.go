@@ -15,8 +15,7 @@ type RecordWriterMarkdown struct {
 	writerOptions *cli.TWriterOptions
 
 	// Streaming-mode state (when MarkdownAlignedOutput is false)
-	numHeaderLinesOutput int
-	lastJoinedHeader     string
+	lastHeader []string
 
 	// Aligned-mode state (when MarkdownAlignedOutput is true)
 	batch            []*mlrval.Mlrmap
@@ -26,9 +25,6 @@ type RecordWriterMarkdown struct {
 func NewRecordWriterMarkdown(writerOptions *cli.TWriterOptions) (*RecordWriterMarkdown, error) {
 	return &RecordWriterMarkdown{
 		writerOptions: writerOptions,
-
-		numHeaderLinesOutput: 0,
-		lastJoinedHeader:     "",
 
 		batch:            []*mlrval.Mlrmap{},
 		numBatchesOutput: 0,
@@ -51,6 +47,11 @@ func (writer *RecordWriterMarkdown) Write(
 var markdownEscaper = strings.NewReplacer("|", "\\|", "\r\n", "<br>", "\n", "<br>", "\r", "<br>")
 
 func escapeMarkdownValue(value string) string {
+	if strings.IndexByte(value, '|') < 0 &&
+		strings.IndexByte(value, '\r') < 0 &&
+		strings.IndexByte(value, '\n') < 0 {
+		return value
+	}
 	return markdownEscaper.Replace(value)
 }
 
@@ -63,17 +64,12 @@ func (writer *RecordWriterMarkdown) writeStreaming(
 		return nil
 	}
 
-	currentJoinedHeader := outrec.GetKeysJoined()
-	if writer.lastJoinedHeader != "" {
-		if currentJoinedHeader != writer.lastJoinedHeader {
-			writer.lastJoinedHeader = ""
-			if writer.numHeaderLinesOutput > 0 {
-				bufferedOutputStream.WriteString(writer.writerOptions.ORS)
-			}
+	// A zero-field record starts its own table and resets the header.
+	if len(writer.lastHeader) == 0 || !sameStreamingHeader(writer.lastHeader, outrec) {
+		if len(writer.lastHeader) > 0 {
+			bufferedOutputStream.WriteString(writer.writerOptions.ORS)
 		}
-	}
-
-	if writer.lastJoinedHeader == "" {
+		writer.lastHeader = outrec.GetKeys()
 		bufferedOutputStream.WriteString("|")
 		for pe := outrec.Head; pe != nil; pe = pe.Next {
 			bufferedOutputStream.WriteString(" ")
@@ -96,9 +92,6 @@ func (writer *RecordWriterMarkdown) writeStreaming(
 			}
 		}
 		bufferedOutputStream.WriteString(writer.writerOptions.ORS)
-
-		writer.lastJoinedHeader = currentJoinedHeader
-		writer.numHeaderLinesOutput++
 	}
 
 	bufferedOutputStream.WriteString("|")
