@@ -51,12 +51,6 @@ func (writer *RecordWriterTSV) Write(
 	}
 
 	if writer.needToPrintHeader {
-		fields := make([]string, outrec.FieldCount)
-		i := 0
-		for pe := outrec.Head; pe != nil; pe = pe.Next {
-			fields[i] = pe.Key
-			i++
-		}
 		for pe := outrec.Head; pe != nil; pe = pe.Next {
 			bufferedOutputStream.WriteString(
 				colorizer.MaybeColorizeKey(
@@ -75,37 +69,32 @@ func (writer *RecordWriterTSV) Write(
 		writer.needToPrintHeader = false
 	}
 
-	outputNF := outrec.FieldCount
-	if outputNF < writer.firstRecordNF {
-		outputNF = writer.firstRecordNF
-	}
-
-	fields := make([]string, outputNF)
-	var i int64 = 0
-	for pe := outrec.Head; pe != nil; pe = pe.Next {
-		if i < writer.firstRecordNF && pe.Key != writer.firstRecordKeys[i] {
+	// Check the shared prefix before writing any part of the row.
+	var i int64
+	for pe := outrec.Head; pe != nil && i < writer.firstRecordNF; pe = pe.Next {
+		if pe.Key != writer.firstRecordKeys[i] {
 			return fmt.Errorf(
 				"TSV schema change: first keys \"%s\"; current keys \"%s\"",
 				strings.Join(writer.firstRecordKeys, writer.writerOptions.OFS),
 				strings.Join(outrec.GetKeys(), writer.writerOptions.OFS),
 			)
 		}
-		fields[i] = colorizer.MaybeColorizeValue(
-			lib.TSVEncodeField(pe.Value.String()),
-			outputIsStdout,
-		)
 		i++
 	}
 
-	for ; i < outputNF; i++ {
-		fields[i] = ""
-	}
-
-	for j, field := range fields {
-		if j > 0 {
+	// Emit all fields, padding short rows to the first record's width.
+	pe := outrec.Head
+	for i := int64(0); i < max(outrec.FieldCount, writer.firstRecordNF); i++ {
+		if i > 0 {
 			bufferedOutputStream.WriteString(writer.writerOptions.OFS)
 		}
-		bufferedOutputStream.WriteString(field)
+		if pe != nil {
+			bufferedOutputStream.WriteString(colorizer.MaybeColorizeValue(
+				lib.TSVEncodeField(pe.Value.String()),
+				outputIsStdout,
+			))
+			pe = pe.Next
+		}
 	}
 
 	bufferedOutputStream.WriteString(writer.writerOptions.ORS)
