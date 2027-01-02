@@ -1,0 +1,6 @@
+time filename                   rate
+2    test/input/asof-trades.csv -
+3    test/input/asof-trades.csv -
+6    test/input/asof-trades.csv -
+8    test/input/asof-trades.csv -
+11   test/input/asof-rates.csv  1.90000000

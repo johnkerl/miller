@@ -41,6 +41,7 @@ var TRANSFORMER_LOOKUP_TABLE = []TransformerSetup{
 	JSONParseSetup,
 	JSONStringifySetup,
 	JoinSetup,
+	JoinAsofSetup,
 	LabelSetup,
 	Latin1ToUTF8Setup,
 	LeastFrequentSetup,

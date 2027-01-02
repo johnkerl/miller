@@ -1,0 +1,1 @@
+mlr --icsv --opprint join-asof --ijson -f test/input/asof-rates.json -j time test/input/asof-trades.csv

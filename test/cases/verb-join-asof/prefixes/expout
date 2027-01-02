@@ -1,0 +1,3 @@
+time currency l_rate     l_note r_amount r_note
+3    CAD      1.31000000 open   200      b
+6    EUR      0.93000000 mid    300      c

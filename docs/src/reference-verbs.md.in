@@ -647,6 +647,8 @@ GENMD-RUN-COMMAND
 mlr join --help
 GENMD-EOF
 
+To pair records by nearest value rather than equal value -- for example, by timestamp -- please see [join-asof](reference-verbs.md#join-asof).
+
 Examples:
 
 Join larger table with IDs with smaller ID-to-name lookup table, showing only paired records:
@@ -720,6 +722,56 @@ Use `--ignore-empty` to instead treat an empty-string join-field value as if the
 
 GENMD-RUN-COMMAND
 mlr --csv join --ignore-empty -j id -f data/join-ignore-empty-left.csv data/join-ignore-empty-right.csv
+GENMD-EOF
+
+## join-asof
+
+GENMD-RUN-COMMAND
+mlr join-asof --help
+GENMD-EOF
+
+Where [join](reference-verbs.md#join) pairs records having equal values, `join-asof` pairs each record with the
+_nearest_ one. This is most often used with timestamps: for example, to find which exchange rate was in effect at the
+time of each trade. If you know this as `merge_asof` in pandas, note that the sides are named the other way around: as
+with `mlr join`, the lookup table is the left file, given with `-f`.
+
+Here the rates are only recorded when they change:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint cat data/asof-rates.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint join-asof -f data/asof-rates.csv -j time data/asof-trades.csv
+GENMD-EOF
+
+Use `--dir nearest` to look in both directions, and `--asof-key-field` to see which left record was used:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint join-asof --dir nearest --asof-key-field rate_time \
+  -f data/asof-rates.csv -j time data/asof-trades.csv
+GENMD-EOF
+
+Use `-g` for fields which must match exactly, such as the currency here:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint cat data/asof-rates-by-currency.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint cat data/asof-trades-by-currency.csv
+GENMD-EOF
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint join-asof -f data/asof-rates-by-currency.csv -j time -g currency \
+  data/asof-trades-by-currency.csv
+GENMD-EOF
+
+Use `--tolerance` to leave out rates which are too old, and `--ur` to keep the trades which then have no rate:
+
+GENMD-RUN-COMMAND
+mlr --icsv --opprint join-asof -f data/asof-rates-by-currency.csv -j time -g currency \
+  --tolerance 2 --ur then unsparsify data/asof-trades-by-currency.csv
 GENMD-EOF
 
 ## json-parse

@@ -227,7 +227,7 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        altkv bar bootstrap bootstrap-ci case cat check clean-whitespace
        count-distinct count count-similar cut decimate describe fill-down fill-empty
        filter flatten format-values fraction gap grep group-by group-like gsub
-       having-fields head histogram json-parse json-stringify join label
+       having-fields head histogram json-parse json-stringify join join-asof label
        latin1-to-utf8 least-frequent merge-fields most-frequent nest nothing put rank
        regularize remove-empty-columns rename reorder repeat reshape sample
        sec2gmtdate sec2gmt seqgen shuffle skip-trivial-records sort
@@ -1643,6 +1643,82 @@ This is simply a copy of what you should see on running `man mlr` at a command p
        Please use "mlr --usage-separator-options" for information on specifying separators.
        Please see https://miller.readthedocs.io/en/latest/reference-verbs#join for more information
        including examples.
+
+   1mjoin-asof0m
+       Usage: mlr join-asof [options]
+       Joins each record from all file names at the end of the Miller argument list with
+       at most one record from the specified left file name: the one whose as-of field,
+       such as a timestamp, is nearest. By direction, that is:
+         backward: the last one at or before the right record's value. This is the default.
+         forward:  the first one at or after the right record's value.
+         nearest:  the closest one in either direction; backward if there is a tie.
+       This is like merge_asof in pandas, join_asof in Polars, ASOF JOIN in DuckDB and
+       ClickHouse, and rolling joins in R's data.table.
+       Options:
+       -f {left file name}                  Left file name for the join. Required.
+       -j {name}                            As-of field name for output. Required. This
+                                            is a single field name: please use -g for
+                                            fields which must match exactly.
+       -l {name}                            As-of field name in the left file; defaults
+                                            to the -j value if omitted.
+       -r {name}                            As-of field name in the right file(s);
+                                            defaults to the -j value if omitted.
+       -g {a,b,c}                           Comma-separated names, for output, of
+                                            fields which must match exactly. The
+                                            nearest left record is then found among
+                                            those having the same values for these
+                                            fields.
+       --lg {a,b,c}                         Comma-separated exact-match field names in
+                                            the left file; defaults to -g values if
+                                            omitted.
+       --rg {a,b,c}                         Comma-separated exact-match field names in
+                                            the right file(s); defaults to -g values if
+                                            omitted.
+       --dir {direction}                    One of backward, forward, or nearest.
+                                            Default backward.
+       --strict                             Do not pair records whose as-of values are
+                                            equal.
+       --tolerance {number}                 Do not pair records whose as-of values
+                                            differ by more than this.
+       --asof-key-field {name}              If supplied, paired output records also
+                                            have the left record's as-of value, in a
+                                            field with this name.
+       --lk|--left-keep-field-names {a,b,c} If supplied, this means keep only the
+                                            specified field names from the left file.
+                                            Automatically includes the as-of field name
+                                            and the exact-match field names.
+       --lp {text}                          Additional prefix for non-join output field
+                                            names from the left file. Applies to paired
+                                            and unpaired output records.
+       --rp {text}                          Additional prefix for non-join output field
+                                            names from the right file(s). Applies to
+                                            paired and unpaired output records.
+       --np                                 Do not emit paired records.
+       --ul                                 Emit unpaired records from the left file,
+                                            at end of stream.
+       --ur                                 Emit unpaired records from the right
+                                            file(s).
+       --prepipe {command}                  Shell command to prepipe the left-file
+                                            input through. As in main input options;
+                                            see mlr --help for details. Defaults to the
+                                            main prepipe command, if any.
+       --prepipex {command}                 Shell command to prepipe the left-file
+                                            input through (no shell quoting). As in
+                                            main input options; see mlr --help for
+                                            details.
+       -h|--help                            Show this message.
+       The left file is loaded into memory; the right file(s) are streamed. Neither needs
+       to be sorted. If several left records have the same as-of value, the last is used.
+       As-of values can be numbers, or strings which sort in time order such as
+       2023-01-01T00:00:00Z. Numbers are not paired with strings, and empty values are not
+       paired. Only numbers are paired when using --dir nearest or --tolerance.
+       File-format options default to those for the right file names on the Miller
+       argument list, but may be overridden for the left file, as with the join verb: for
+       example, 'mlr --csv ... join-asof --ijson -f ...'. Please see 'mlr join --help'.
+       Examples:
+         mlr --csv join-asof -f rates.csv -j time trades.csv
+         mlr --csv join-asof -f rates.csv -j time -g currency --tolerance 60 --ur trades.csv
+         mlr --csv join-asof -f rates.csv -j time -l quote_time -r trade_time --lk rate trades.csv
 
    1mlabel0m
        Usage: mlr label [options] {new1,new2,new3,...}
